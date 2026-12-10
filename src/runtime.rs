@@ -9,6 +9,122 @@
 // place their template, light, tag membership, item, loot and recipe coverage
 // are spelled out (ModBlocks.java:20-99, ModCreativeModeTabs.java:22-63).
 
+/// The dependent-side cross-mod gate (0.3.1): map a neighbour block entity's
+/// published `Speed` to the whole-RPM reading this port's command reports.
+///
+/// Create writes `Speed` into its saved compound as the raw IEEE-754 bits of an
+/// f32 (`Tag::Float`); a missing field means an unpowered node. This is the
+/// entire value mapping — the game-side glue only extracts the tag, so the
+/// read can be proved without a game and without naming another port's Rust.
+pub(crate) fn published_speed(speed_bits: Option<u32>) -> i64 {
+    published_measure(speed_bits)
+}
+
+/// The 0.3.2 status readout: normalise a neighbour's published `NetworkStatus`
+/// string to the word this port prints. Create publishes one of three states;
+/// anything absent or unrecognised is reported as `Idle`, the state of an
+/// unsolved/unpowered node. Keeping the mapping pure lets it be proved without
+/// a game and without naming another port's Rust.
+pub(crate) fn published_status(raw: Option<&str>) -> &'static str {
+    match raw {
+        Some("Running") => "Running",
+        Some("Overstressed") => "Overstressed",
+        Some("Idle") => "Idle",
+        _ => "Idle",
+    }
+}
+
+/// Map any of Create's f32-bits measures — `Stress` and `Capacity` as well as
+/// `Speed` — to the whole number this port prints. Shared with
+/// [`published_speed`] so all three fields use one rounding rule.
+pub(crate) fn published_measure(bits: Option<u32>) -> i64 {
+    bits.map_or(0, |bits| f32::from_bits(bits) as i64)
+}
+
+/// The six face neighbours of a placed block, down first so a headlight above
+/// a driven shaft finds its source before an unrelated side neighbour. These
+/// are offsets from the headlight's own position; the game-side glue resolves
+/// each one with the pin's position lookups (SDK gate: `gate-0.3.3.md`). The
+/// array order is the precedence: with two publishing faces, down wins before
+/// west, east, north, south and up (proved in game in 0.3.4).
+pub(crate) const HEADLIGHT_NEIGHBOURS: [[i32; 3]; 6] = [
+    [0, -1, 0],
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+    [0, 1, 0],
+];
+
+/// One face neighbour's Create publication, extracted from its saved compound
+/// by the glue. Owned so the pure lookup has no borrow of game-side data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NeighbourPublication {
+    pub pos: [i32; 3],
+    pub status: Option<String>,
+    pub stress_bits: Option<u32>,
+}
+
+/// What a placed headlight reports: the face neighbour that publishes Create
+/// kinetics data, and its status and stress. A headlight above plain stone has
+/// no publishing neighbour, so it reads `source = none`, `Idle / 0`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HeadlightReading {
+    pub source: Option<[i32; 3]>,
+    pub status: &'static str,
+    pub stress: i64,
+}
+
+/// Whether a face neighbour publishes Create kinetics data. A neighbour counts
+/// when its saved compound holds a recognised `NetworkStatus` or a non-zero
+/// `Stress`; plain stone has neither. Shared by the 0.3.3 and 0.3.4 selections.
+fn publishes_kinetics(neighbour: &NeighbourPublication) -> bool {
+    matches!(
+        neighbour.status.as_deref(),
+        Some("Running" | "Overstressed" | "Idle")
+    ) || published_measure(neighbour.stress_bits) != 0
+}
+
+/// The index of `pos` in [`HEADLIGHT_NEIGHBOURS`] as a face of `origin`, or
+/// `None` when the offset is not one of the six faces. The index is the
+/// headlight's precedence: down (0) before west, east, north, south, up.
+fn face_rank(origin: [i32; 3], pos: [i32; 3]) -> Option<usize> {
+    HEADLIGHT_NEIGHBOURS.iter().position(|offset| {
+        [
+            origin[0] + offset[0],
+            origin[1] + offset[1],
+            origin[2] + offset[2],
+        ] == pos
+    })
+}
+
+/// Select the face neighbour a placed headlight reports and map it to the
+/// reading the command prints. Precedence is the fixed [`HEADLIGHT_NEIGHBOURS`]
+/// face order (down first) and does not depend on the order neighbours arrive
+/// in: with driven shafts both below and east of a headlight, down wins. All
+/// value mapping is shared with the 0.3.1/0.3.2 gates.
+pub(crate) fn headlight_reading_at(
+    origin: [i32; 3],
+    neighbours: &[NeighbourPublication],
+) -> HeadlightReading {
+    let winner = neighbours
+        .iter()
+        .filter(|neighbour| publishes_kinetics(neighbour))
+        .min_by_key(|neighbour| face_rank(origin, neighbour.pos).unwrap_or(usize::MAX));
+    match winner {
+        Some(neighbour) => HeadlightReading {
+            source: Some(neighbour.pos),
+            status: published_status(neighbour.status.as_deref()),
+            stress: published_measure(neighbour.stress_bits),
+        },
+        None => HeadlightReading {
+            source: None,
+            status: "Idle",
+            stress: 0,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -1202,5 +1318,209 @@ mod tests {
             shaped_accepts(headlight, grid),
             "the second headlight pattern is the first one mirrored, so 26.3 matches both"
         );
+    }
+
+    /// The dependent-side cross-mod gate: a driven neighbour publishes its
+    /// `Speed` as f32 bits (`Tag::Float`) under `Speed` in its saved compound.
+    /// Written before the mapping exists: this run must fail.
+    #[test]
+    fn neighbour_published_speed_maps_f32_bits_to_rpm() {
+        assert_eq!(super::published_speed(Some(16.0_f32.to_bits())), 16);
+        assert_eq!(super::published_speed(Some(0.0_f32.to_bits())), 0);
+        assert_eq!(super::published_speed(None), 0);
+        assert_eq!(super::published_speed(Some(32.75_f32.to_bits())), 32);
+    }
+
+    /// The 0.3.2 status readout: the three remaining published fields map from a
+    /// neighbour's saved compound to the words and whole numbers this port prints.
+    /// Written before the mapping exists: this run must fail.
+    #[test]
+    fn neighbour_published_status_stress_capacity_map_the_saved_fields() {
+        assert_eq!(super::published_status(Some("Running")), "Running");
+        assert_eq!(
+            super::published_status(Some("Overstressed")),
+            "Overstressed"
+        );
+        assert_eq!(super::published_status(Some("Idle")), "Idle");
+        assert_eq!(super::published_status(None), "Idle");
+        assert_eq!(super::published_status(Some("nonsense")), "Idle");
+        assert_eq!(super::published_measure(Some(8.0_f32.to_bits())), 8);
+        assert_eq!(super::published_measure(Some(16384.0_f32.to_bits())), 16384);
+        assert_eq!(super::published_measure(Some(0.0_f32.to_bits())), 0);
+        assert_eq!(super::published_measure(None), 0);
+    }
+
+    /// The consumer-side half (0.3.3): a placed headlight scans the six faces
+    /// of its own position and picks the neighbour that publishes Create's
+    /// kinetics data. Written before the lookup exists: this run must fail.
+    #[test]
+    fn headlight_scans_the_six_faces_of_its_own_position() {
+        let mut faces = super::HEADLIGHT_NEIGHBOURS.to_vec();
+        faces.sort();
+        assert_eq!(
+            faces,
+            [
+                [-1, 0, 0],
+                [0, -1, 0],
+                [0, 0, -1],
+                [0, 0, 1],
+                [0, 1, 0],
+                [1, 0, 0]
+            ],
+            "a headlight reads its six face neighbours, never a diagonal"
+        );
+    }
+
+    /// The headlight readout maps the publishing neighbour to the source,
+    /// status and stress it reports; plain stone reports Idle/0. Written before
+    /// the mapping exists: this run must fail.
+    #[test]
+    fn headlight_reads_the_publishing_face_neighbour_not_the_plain_one() {
+        let driven = super::headlight_reading_at(
+            [301, 102, 0],
+            &[
+                super::NeighbourPublication {
+                    pos: [301, 101, 1],
+                    status: None,
+                    stress_bits: None,
+                },
+                super::NeighbourPublication {
+                    pos: [301, 101, 0],
+                    status: Some("Running".to_owned()),
+                    stress_bits: Some(8.0_f32.to_bits()),
+                },
+            ],
+        );
+        assert_eq!(
+            driven,
+            super::HeadlightReading {
+                source: Some([301, 101, 0]),
+                status: "Running",
+                stress: 8
+            }
+        );
+        let plain = super::headlight_reading_at(
+            [306, 102, 0],
+            &[super::NeighbourPublication {
+                pos: [306, 101, 0],
+                status: None,
+                stress_bits: None,
+            }],
+        );
+        assert_eq!(
+            plain,
+            super::HeadlightReading {
+                source: None,
+                status: "Idle",
+                stress: 0
+            }
+        );
+    }
+
+    /// The remaining branch of the selection rule (0.3.4): when TWO face
+    /// neighbours publish, a placed headlight reports the DOWN one, not the
+    /// east one, regardless of the order the neighbours arrive in. 0.3.3 proved
+    /// "one driven neighbour vs none" and left this precedence unproven. Written
+    /// before the face-ranked lookup exists: this run must fail.
+    #[test]
+    fn headlight_prefers_down_over_east_when_both_publish() {
+        let down = super::NeighbourPublication {
+            pos: [301, 101, 0],
+            status: Some("Running".to_owned()),
+            stress_bits: Some(8.0_f32.to_bits()),
+        };
+        let east = super::NeighbourPublication {
+            pos: [302, 102, 0],
+            status: Some("Running".to_owned()),
+            stress_bits: Some(8.0_f32.to_bits()),
+        };
+        let want = super::HeadlightReading {
+            source: Some([301, 101, 0]),
+            status: "Running",
+            stress: 8,
+        };
+        // Deliberately supply east first in one case: a first-in-input rule
+        // would report [302,102,0] there. The face precedence must win in both.
+        for neighbours in [
+            vec![east.clone(), down.clone()],
+            vec![down.clone(), east.clone()],
+        ] {
+            assert_eq!(
+                super::headlight_reading_at([301, 102, 0], &neighbours),
+                want,
+                "the down face neighbour wins over the east one in either input order"
+            );
+        }
+    }
+
+    /// The rest of the face order (0.3.5): with west and east both publishing
+    /// at the headlight's own y and no publisher below, WEST wins. Written
+    /// before the in-game leg exists; the pure rule already ranks west (face
+    /// index 1) before east (face index 2), so the fail-capable proof for this
+    /// slice is the game leg, not this unit test.
+    #[test]
+    fn headlight_prefers_west_over_east_when_both_publish() {
+        let west = super::NeighbourPublication {
+            pos: [300, 102, 0],
+            status: Some("Running".to_owned()),
+            stress_bits: Some(8.0_f32.to_bits()),
+        };
+        let east = super::NeighbourPublication {
+            pos: [302, 102, 0],
+            status: Some("Running".to_owned()),
+            stress_bits: Some(8.0_f32.to_bits()),
+        };
+        let want = super::HeadlightReading {
+            source: Some([300, 102, 0]),
+            status: "Running",
+            stress: 8,
+        };
+        // Both input orders: a first-in-input rule would report east in one.
+        for neighbours in [
+            vec![east.clone(), west.clone()],
+            vec![west.clone(), east.clone()],
+        ] {
+            assert_eq!(
+                super::headlight_reading_at([301, 102, 0], &neighbours),
+                want,
+                "the west face neighbour wins over the east one in either input order"
+            );
+        }
+    }
+
+    /// The rest of the face order (0.3.6): with east and north both publishing
+    /// at the headlight's own y and no publisher west or below, EAST wins.
+    /// Written before the in-game leg exists; the pure rule already ranks east
+    /// (face index 2) before north (face index 3), so this is a characterization
+    /// test and the fail-capable proof for this slice is the game leg with only
+    /// the north shaft publishing (as 0.3.5 did for west-vs-east).
+    #[test]
+    fn headlight_prefers_east_over_north_when_both_publish() {
+        let east = super::NeighbourPublication {
+            pos: [302, 102, 0],
+            status: Some("Running".to_owned()),
+            stress_bits: Some(8.0_f32.to_bits()),
+        };
+        let north = super::NeighbourPublication {
+            pos: [301, 102, -1],
+            status: Some("Running".to_owned()),
+            stress_bits: Some(8.0_f32.to_bits()),
+        };
+        let want = super::HeadlightReading {
+            source: Some([302, 102, 0]),
+            status: "Running",
+            stress: 8,
+        };
+        // Both input orders: a first-in-input rule would report north in one.
+        for neighbours in [
+            vec![north.clone(), east.clone()],
+            vec![east.clone(), north.clone()],
+        ] {
+            assert_eq!(
+                super::headlight_reading_at([301, 102, 0], &neighbours),
+                want,
+                "the east face neighbour wins over the north one in either input order"
+            );
+        }
     }
 }

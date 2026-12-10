@@ -41,6 +41,37 @@ upstream mod's own textures, models and lang under that licence. It is
 > **0.3.0 repinned to `0a875da` and crafted every carried recipe in game** — see the 0.3.0
 > section at the end of this file.
 
+> **2026-11-25 — 0.3.2: the status / stress / capacity readout.** The second half of the Create
+> cross-mod gate: the same neighbour block-entity saved-NBT read now publishes `NetworkStatus`,
+> `Stress` and `Capacity` through `/bellsandwhistles status <pos>`. A motor → shaft → press
+> network reads `BELLS_CROSSMOD_STATUS x=301 y=101 z=0 status=Running stress=8 capacity=16384`;
+> an unpowered shaft reads `status=Idle stress=0 capacity=0`; a non-BE position is refused.
+> Red → green, transcript and coverage: [`## 0.3.2`](#032--the-status--stress--capacity-readout-2026-11-25).
+
+> **2026-11-25 — 0.3.4: two publishing headlight neighbours.** 0.3.3 proved one driven neighbour
+> vs none; 0.3.4 proves the remaining branch of the selection rule. Two Create shafts publish into
+> the face neighbours of one of this port's own placed headlights — **below** at `301 101 0`
+> (`Running / stress=8`) and **east** at `302 102 0` (`Running / stress=0`) — and the readout must
+> report the **down** one: `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,101,0 status=Running
+> stress=8`. The precedence is now intrinsic to the pure rule (`headlight_reading_at` ranks by face
+> index, not scan order). Plain stone reads `source=none status=Idle stress=0`;
+> `SELFTEST=headlight-source` inverts the source to `302,102,0` and ends `EXIT:1`.
+> Red → green, transcript and coverage: [`## 0.3.4`](#034--two-publishing-headlight-neighbours-2026-11-25).
+
+> **2026-11-25 — 0.3.5: west-vs-east face-order precedence.** The remaining pair at the
+> headlight's own y: two driven Create shafts **west** (`300 102 0`) and **east** (`302 102 0`),
+> plain stone below, make the readout report the west neighbour
+> `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=300,102,0 status=Running stress=8`. With the west
+> publisher absent the readout reports the east source and the assertion fails; `SELFTEST=headlight-face-order`
+> inverts the source and ends `EXIT:1`. Red → green, transcript and coverage: [`## 0.3.5`](#035--west-vs-east-face-order-precedence-2026-11-25).
+
+> **2026-11-25 — 0.3.6: east-vs-north face-order precedence.** The chain leaves the x axis: driven
+> Create shafts **east** (`302 102 0`) and **north** (`301 102 -1`), nothing west or below, make the
+> readout report the east neighbour `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0
+> status=Running stress=8`. With only the north shaft publishing the readout reports
+> `source=301,102,-1` and the assertion fails; `SELFTEST=headlight-face-order-z` inverts the source
+> and ends `EXIT:1`. Red → green, transcript and coverage: [`## 0.3.6`](#036--east-vs-north-face-order-precedence-2026-11-25).
+
 Status: **slice 1 implemented and verified in-game (0.1.0).** The slice is content
 only: the 36 decorative blocks `ModBlocks` registers, their block items,
 self-drop loot, the 44 recipe files that 26.3 can express (40 unique after
@@ -344,8 +375,8 @@ sources mid-build. This port's own `target/` is 7.8 MB; the delivered
     subscriptions are still three: `capability:registries`, `macro:horizon_mod`,
     `trait:Hooks`. No behaviour is claimed from the names (the same finding as
     0.2.0's catalogue `Block`).
-11. **`Cargo.toml`'s version is 0.3.0 as well** (0.2.1 deliberately left it at
-    0.2.0). The identity is `horizon-mod.toml`'s version either way.
+11. **`Cargo.toml`'s version is 0.3.6 as well**, bumped with the manifest at
+    every slice since 0.3.0. The identity is `horizon-mod.toml`'s version either way.
 12. **The andesite door step is two andesite, not three.** Three andesite in a
     row is exactly vanilla `andesite_slab`'s grid, so which recipe the crafting
     table offered was the recipe manager's order (the mod's won in this build,
@@ -356,11 +387,11 @@ sources mid-build. This port's own `target/` is 7.8 MB; the delivered
 ## Files
 
 ```
-horizon-mod.toml                             the only manifest: id, version 0.3.0, api 0.2,
+horizon-mod.toml                             the only manifest: id, version 0.3.6, api 0.2,
                                              side both, registries, [native] SDK pins (0a875da)
-Cargo.toml                                   one crate (version 0.3.0), horizon-mod-api from
+Cargo.toml                                   one crate (version 0.3.6), horizon-mod-api from
                                              .horizon/sdk/
-bellsandwhistles.hmod                        delivered 327-entry SDK package (native + content)
+bellsandwhistles.hmod                        delivered 328-entry SDK package (native + content)
 assets/bellsandwhistles/                     36 blockstates, 45 block models,
                                              36 item models, 36 item definitions,
                                              44 textures, 7 lang files
@@ -368,9 +399,12 @@ data/bellsandwhistles/horizon/               36 block declarations, 1 tab
 data/bellsandwhistles/loot_table/            36 self-drop tables
 data/bellsandwhistles/recipe/                40 recipes (30 crafting, 10 stonecutting)
 data/minecraft/tags/block/                   climbable, mineable/pickaxe
-src/lib.rs                                   the one impl mod_api::Hooks (empty by design)
-src/runtime.rs                               test-only catalogue, 16 tests (10 blocks, 100
-                                             recipe rules), the recipe JSON reader
+src/lib.rs                                   the one impl mod_api::Hooks (three command hooks)
+src/runtime.rs                               pure catalogue + published_speed/status/measure
+                                             mappings, 23 tests (10 blocks, 6 recipe rules, 7
+                                             cross-mod/face-order rules), the recipe JSON reader
+src/support.rs                               command glue: the speed and status block-entity data
+                                             reads through the SDK host API
 LICENSE, LICENSE-NOTICE.md                   GPL-3.0, inside the package
 README.md                                    inside the package
 .gitignore                                   /target, /.horizon, /Cargo.lock
@@ -381,9 +415,10 @@ tools/recipe_check.py                        crafts every carried recipe (table 
                                              asserts output/count/consumption; --mode absent is
                                              the control-game differential
 tools/validate_content.py                    the static content/model/recipe check
-tools/e2e.sh                                 default/counterfactual/SELFTEST/RECIPES_ONLY, needs
-                                             a launcher-built game
-VALIDATION.md                                the 0.3.0 ladder evidence in one place
+tools/e2e.sh                                 default/counterfactual/SELFTEST/RECIPES_ONLY plus
+                                             CROSSMOD/STATUS and their control/selftest legs
+tools/build-game.sh                          builds the two-mod game (this port + create)
+VALIDATION.md                                the 0.3.0/0.3.1/0.3.2 ladder evidence in one place
 ```
 
 Retired with the `.hnmod` format and kept as evidence in
@@ -783,3 +818,904 @@ PASS station_platform_stonecutter: bellsandwhistles:station_platform x2 from one
 > block entity, no menu.
 
 Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices — 0.3.0 recipe-family job (2026-11-21): the recipe JSON reader, the six recipe rules (red → green), the brass→gold and duplicate-recipe fixes, `recipe_check.py` (table + stonecutter + absent mode), the repin to `0a875da`, the package ladder and the four game legs.
+
+## 0.3.1 — closing Create's cross-mod gate from the dependent side (2026-11-24)
+
+### The slice, the gap line and the first gate
+
+> **Gap line** (`ports/create/notes.md:194-201` and its `## Next slice` at `:253-274`): the active
+> cross-mod demonstration gate — the accepted proof needs a *second* port's parsed readout of a
+> driven Create block entity's published values, not Create's own `CREATE_NETWORK published …`.
+
+**First gate (open, not `blocked`):** the brief required the jar inventory and a pin grep for a
+neighbour block-entity data read. Create's published fields are `Speed` (f32 bits),
+`Capacity`, `Stress` and `NetworkStatus` in each kinetics node's saved NBT
+(`ports/_shared/external/create-horizon-architecture.md:184-197`). The SDK at `0a875da` supplies
+the read as `BlockEntitiesHost::block_entity(level, pos) -> Option<BlockEntityRef>`
+(`crates/horizon-mod-vocab/src/host/block_entities.rs:10-11`) and
+`BlockEntityRef::data(&Backend) -> Option<Compound>` (same file `:55-58`; generated
+`wire_guest_generated.rs:787`), i.e. the SDK-0.2 equivalent of the retired
+`native_with_mod_block_entity` (API 18). Evidence log:
+`ports/_shared/evidence/bellsandwhistles/gate-0.3.1.md` (the plan, with the citations).
+The gate is therefore **closed by this slice** from the dependent side; `ports/create/**` was not
+edited, and no Create Rust symbol is named.
+
+**Why it fits the tier:** this port is class `content`, tier `deep`; a read of world state is
+within that tier and adds no new Create mechanic. The package is already `kind = "native-mod"`
+since 0.2.0, so adding code changes no registry kind.
+
+### Red → green (unit)
+
+The test was written before any glue. RED (`red-0.3.1-test.log`, exit 101):
+
+```
+error[E0425]: cannot find function `published_speed` in module `super`
+    --> src/runtime.rs:1212:27
+     |
+1212 |         assert_eq!(super::published_speed(Some(16.0_f32.to_bits())), 16);
+```
+
+GREEN: `published_speed` (pure f32-bits → whole RPM, absent = 0) in `src/runtime.rs` and the
+command glue in `src/support.rs` (`host.block_entity(level, pos)` → `entity.data(&*host)` →
+`Tag::Float` → `published_speed`). `src/lib.rs` registers
+`/bellsandwhistles speed <pos:block_pos>` through `register_commands` / `run_mod_command`.
+
+### Green ladder
+
+| Step | Result | Log |
+|---|---|---|
+| `cargo test --offline` (after the final build) | **17 passed / 0 failed** | `sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | 0 warnings | `sdk-clippy.log` |
+| `cargo fmt --check` | exit 0 | `sdk-fmt.log` |
+| two `rm -f Cargo.lock && cargo horizon-mod build` | byte-identical (`cmp`), SHA-256 `48c0dedf…17417` | `sdk-0.3.1-build.log`, `sdk-0.3.1-build-second.log`, `sdk-0.3.1-sha256.log` |
+| `cargo horizon-mod check bellsandwhistles.hmod` | `bellsandwhistles 0.3.1 (native-mod, format native-1/0a875da…/e59da90…)`, **190,972 B**, sha `48c0dedf…17417` | `sdk-check.log` |
+| `fits --build 0a875da91…` | `0a875da  made for`, exit 0 | `sdk-fits-0a875da.log` |
+| `fits --build 0b14f8acfd…` | `0b14f8a  fits`, exit 0 | `sdk-fits-0b14f8a.log` |
+| static content | `blocks=36 models=86`, every state/model/loot/recipe resolves | run output |
+| package gate | **1/1** (`package matches the tree`, 328 entries, no `Cargo.lock`) | — |
+| e2e log gate | **14/14 ok**, `missing-exit=0 bad-exit=0` | — |
+
+Both `fits` runs used `HORIZON_SDK_BASE=ports/_shared/sdk` (the in-tree signed mirror with
+`sdk-<40hex>` links) and the full 40-hex shas, because the release API 404s.
+
+### In-game transcript (two-mod game: create 0.1.2 + bellsandwhistles 0.3.1)
+
+`tools/build-game.sh build` staged both port trees and printed `Compiling bellsandwhistles (1 of 2)`
+/ `Compiling create (2 of 2)`; the separate single-mod build printed `Compiling bellsandwhistles
+(1 of 1)` (`build-0.3.1.log`). The export's `horizon-native-mods/bellsandwhistles/src` is
+byte-identical to this port's `src/`, and its manifest says `version = "0.3.1"`.
+
+```
+create publish reply: … CREATE_NETWORK x=301 y=101 z=0 speed=16 stress=0 capacity=16384 status=Running / CREATE_NETWORK published x=301 y=101 z=0 speed=16 …
+driven reply: BELLS_CROSSMOD x=301 y=101 z=0 speed=16
+PASS: this port's readout parsed the driven neighbour's published speed=16
+create unpowered publish reply: … CREATE_NETWORK published x=305 y=101 z=0 speed=0 stress=0 capacity=0 status=Idle
+unpowered reply: BELLS_CROSSMOD x=305 y=101 z=0 speed=0
+PASS: an unpowered neighbour reads speed=0 (the driven value was not vacuous)
+non-BE reply: … / BELLS_CROSSMOD refused: no block entity at that position
+PASS: a non-block-entity neighbour is refused
+PASS: crossmod gate closed … + EXIT:0
+```
+
+Create publishes the solved value into the shaft's saved NBT through **its own** `/create network`
+readout (mechanism 2 — world state). Our command only reads that saved data; the first run without
+that publish step read `speed=0` and was fixed by driving the publish, not by changing the assertion.
+
+| Leg | Log | Result |
+|---|---|---|
+| default 0.3.1 (with absent-game differential) | `e2e-0.3.1-default.log` | `PASS: 378 states … every carried recipe …` + `EXIT:0` |
+| counterfactual | `e2e-0.3.1-counterfactual.log` | `PASS: counterfactual differential` + `EXIT:0` |
+| control (no package) | `e2e-0.3.1-control.log` | `FAIL: state check failed` + `EXIT:1` |
+| selftest (`SELFTEST=1`) | `e2e-0.3.1-selftest.log` | `FAIL: SELFTEST: the false claim failed as required` + `EXIT:1` |
+| **crossmod** (`CROSSMOD=1`) | `e2e-0.3.1-crossmod.log` | `PASS: crossmod gate closed …` + `EXIT:0` |
+| crossmod control (no package) | `e2e-0.3.1-crossmod-control.log` | `Unknown or incomplete command` + `EXIT:1` |
+| crossmod selftest (`SELFTEST=create-crossmod`) | `e2e-0.3.1-crossmod-selftest.log` | `FAIL: driven readout: expected … speed=0, got … speed=16` + `EXIT:1` |
+
+### Coverage (new family)
+
+| Family | State | Evidence |
+|---|---|---|
+| **neighbour block-entity data read (Create cross-mod gate)** | **tested** | `BELLS_CROSSMOD x=301 y=101 z=0 speed=16` in `e2e-0.3.1-crossmod.log`; unpowered `speed=0` differential; non-BE refusal; unit `neighbour_published_speed_maps_f32_bits_to_rpm` |
+| existing 36 blocks, items, loot, tags, 40 recipes | unchanged, all legs re-run green | `e2e-0.3.1-*.log` |
+
+### Changelog (0.3.1)
+
+> **0.3.1 — the dependent half of the Create cross-mod gate.** Adds one player command,
+> `/bellsandwhistles speed <pos>`, and the pure `published_speed` mapping. The command reads a
+> neighbouring block entity's saved compound through the SDK's `block_entity` /
+> `BlockEntityRef::data` pair — the SDK-0.2 equivalent of `native_with_mod_block_entity` — and
+> reports the neighbour's published `Speed`. A driven `create:shaft[axis=x]` reads `speed=16`, an
+> unpowered one `speed=0`, and a neighbour with no block entity is refused. No Create Rust symbol
+> is linked and `ports/create/**` was not touched. All 36 blocks, items, loot, tags and 40 recipes
+> are unchanged and every prior e2e leg was re-run green. GPL-3.0, licence inside the package.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices — 0.3.1 cross-mod gate job (2026-11-24): the SDK gate grep, red→green `published_speed`, the speed command glue, the two-mod game harness, the fail-capable in-game readout and all ladder/gate evidence.
+
+## 0.3.2 — the status / stress / capacity readout (2026-11-25)
+
+### The slice, the gap line and why it fits
+
+> **Gap line** (this port's previous `## Next slice`): "the second published field the same
+> mechanism exposes — `NetworkStatus` (and its `Stress`/`Capacity` companions) — read by **this**
+> port from the same driven shaft". `ports/create/notes.md:259-262` records the neighbour BE
+> publish as `tested (in-port)`, the cross-mod gate now closed by 0.3.1 from the dependent side;
+> the secondary gap `per-tick re-solve in block_entity_tick — blocked(no-level-in-tick-event)` is
+> SDK-bound and is not scheduled ahead of this.
+
+**Field shape as read** (not guessed): `ports/_shared/external/create-horizon-architecture.md:184-191`
+and `ports/create/src/support.rs:23-36,136-148` — every solved kinetics node's saved compound holds
+`NetworkStatus` as a Java string (`Running`, `Overstressed`, `Idle`) and `Capacity`, `Stress` and
+`Speed` as raw IEEE-754 f32 bits under `Tag::Float`. The SDK read is unchanged from 0.3.1:
+`BlockEntitiesHost::block_entity(level, pos)` → `BlockEntityRef::data(&host)`. No Create Rust
+symbol is named and `ports/create/**` was not edited.
+
+**Why it fits the tier:** class `content`, tier `deep`; this is a second read of the same
+world-state fields, adding no Create mechanic and no solver. The package has been
+`kind = "native-mod"` since 0.2.0, so no registry kind changes.
+
+### Red → green (unit)
+
+The mapping test was written before any mapping or glue. RED (`red-0.3.2-test.log`, exit 101):
+
+```
+error[E0425]: cannot find function `published_status` in module `super`
+    --> src/runtime.rs:1234:27
+     |
+1234 |         assert_eq!(super::published_status(Some("Running")), "Running");
+     |                           ^^^^^^^^^^^^^^^^
+error[E0425]: cannot find function `published_measure` in module `super`
+    --> src/runtime.rs:1239:27
+     |
+1239 |         assert_eq!(super::published_measure(Some(8.0_f32.to_bits())), 8);
+     |                                                 ^^^^^^^^^^^^^^^^^ not found in `super`
+error: could not compile `horizon-bellsandwhistles` (lib test) due to 9 previous errors
+```
+
+GREEN (`green-0.3.2-mapping-test.log`, 18 passed — the mapping test plus 0.3.1's 17):
+`published_status` (Create's three states pass through; absent/unknown → `Idle`) and
+`published_measure` (f32 bits → whole number, shared with `published_speed`) in `src/runtime.rs`.
+**Only after green** did `src/support.rs` gain the second command and the three-tag extraction.
+
+### Green ladder (pin `0a875da`)
+
+Every Rust step ran in a `build-slot.sh` lease, forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`),
+`CARGO_INCREMENTAL=0`, no `--target-dir`. `sdk-test.log` and `sdk-clippy.log` were regenerated
+after the final build — the remote `pull_port` overwrites same-named evidence logs with its older
+copies, so both were restored from a safe local copy after the last forwarded step.
+
+| Step | Result | Log |
+|---|---|---|
+| `cargo test --offline` (after final build) | **18 passed / 0 failed** | `sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | 0 warnings, `Checking horizon-bellsandwhistles v0.3.2` | `sdk-clippy.log` |
+| `cargo fmt --check` | exit 0 | `sdk-fmt.log` |
+| `rm -f Cargo.lock && cargo horizon-mod build` ×2 | `cmp`-identical, **192,060 B**, SHA-256 `62d509d1…de697d` | `sdk-0.3.2-build.log`, `sdk-0.3.2-build-second.log`, `sdk-0.3.2-sha256.log` |
+| `cargo horizon-mod check bellsandwhistles.hmod` | `bellsandwhistles 0.3.2 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, exit 0 | `sdk-check.log` |
+| `fits --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, exit 0 | `sdk-fits-0a875da.log` |
+| `fits --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, exit 0 | `sdk-fits-0b14f8a.log` |
+| static content | `blocks=36 models=86`, every state/model/loot/recipe resolves | run output |
+| package gate | **1/1** — `package matches the tree`, 328 entries, R9 clean, no lock | — |
+| e2e log gate | **24/24 ok**, `missing-exit=0 bad-exit=0` | — |
+
+Both `fits` calls used `HORIZON_SDK_BASE=ports/_shared/sdk` with the full 40-hex shas (the
+release API 404s). The launcher's single-mod rebuild printed
+`Compiling bellsandwhistles (1 of 1)` (`build-0.3.2.log`); the two-mod build exported a game whose
+manifest says `version = "0.3.2"` and whose three `src/*.rs` are byte-identical to this port
+(`build-game-0.3.2.log`). `E2E_TMP` stayed at `$E2E_ROOT/scratch`, never under `/tmp`.
+
+### In-game transcript (two-mod game: bellsandwhistles 0.3.2 + create 0.1.2)
+
+A press was added to 0.3.1's motor → shaft rig so Create publishes `Stress = 8`:
+
+```
+driven-rig: motor=create:creative_motor shaft=create:shaft press=create:mechanical_press neighbour=bellsandwhistles:metro_casing
+create publish reply: … CREATE_NETWORK x=301 y=101 z=0 speed=16 stress=8 capacity=16384 status=Running / CREATE_NETWORK published x=301 y=101 z=0 speed=16 stress=8 capacity=16384 status=Running
+driven status reply: BELLS_CROSSMOD_STATUS x=301 y=101 z=0 status=Running stress=8 capacity=16384
+PASS: this port's status readout parsed the driven neighbour's status=Running stress=8
+PASS: the same readout parsed capacity=16384
+create unpowered publish reply: … CREATE_NETWORK published x=305 y=101 z=0 speed=0 stress=0 capacity=0 status=Idle
+unpowered status reply: BELLS_CROSSMOD_STATUS x=305 y=101 z=0 status=Idle stress=0 capacity=0
+PASS: an unpowered neighbour reads status=Idle stress=0 capacity=0 (the driven value was not vacuous)
+non-BE status reply: … / BELLS_CROSSMOD_STATUS refused: no block entity at that position
+PASS: a non-block-entity neighbour is refused
+PASS: crossmod status gate closed … + EXIT:0
+```
+
+| Leg | Log | Result |
+|---|---|---|
+| status default (`CROSSMOD_STATUS=1`) | `e2e-0.3.2-status.log` | `PASS … status=Running stress=8 capacity=16384` + `EXIT:0` |
+| status control (`CONTROL_STATUS=1`, unmodded nightly) | `e2e-0.3.2-status-control.log` | `FAIL: status control … Unknown or incomplete command` + `EXIT:1` |
+| status selftest (`SELFTEST=create-status`) | `e2e-0.3.2-status-selftest.log` | `FAIL: driven status readout: expected … status=Idle stress=0, got … status=Running stress=8 capacity=16384` + `EXIT:1` |
+| the 14 prior legs, re-run on the 0.3.2 game | `e2e-0.3.2-{default,counterfactual,control,selftest,crossmod,crossmod-control,crossmod-selftest}.log` | all green; default `PASS` + `EXIT:0`, the three fail-capable legs `FAIL` + `EXIT:1` |
+
+The harness needed two switch fixes found by running it: `CONTROL_STATUS=1` and
+`CONTROL_CROSSMOD=1` must also enable their scenario, otherwise the ordinary control leg runs
+and the run ends `EXIT:0`. Both are recorded in `tools/e2e.sh` next to the `SELFTEST` mappings.
+
+### Coverage (new family)
+
+| Family | State | Evidence |
+|---|---|---|
+| neighbour BE `NetworkStatus` / `Stress` / `Capacity` read | **tested** | `BELLS_CROSSMOD_STATUS x=301 y=101 z=0 status=Running stress=8 capacity=16384` in `e2e-0.3.2-status.log`; unpowered `Idle/0/0` differential; non-BE refusal; units `neighbour_published_status_stress_capacity_map_the_saved_fields` |
+| existing 36 blocks, items, loot, tags, 40 recipes, speed gate | unchanged, all legs re-run green | `e2e-0.3.2-*.log` |
+
+### Changelog (0.3.2)
+
+> **0.3.2 — the status / stress / capacity half of the Create cross-mod gate.** Adds
+> `/bellsandwhistles status <pos>` and the pure `published_status` / `published_measure` mappings.
+> Like 0.3.1's speed command, it reads a neighbouring Create block entity's saved compound through
+> the SDK block-entity data API and reports the fields Create publishes; a driven motor → shaft →
+> press network reads `Running` / `8` / `16384`, an unpowered shaft `Idle` / `0` / `0`, and a
+> non-BE position is refused. No Create Rust symbol is linked and `ports/create/**` was not
+> touched. All 36 blocks, items, loot, tags and 40 recipes are unchanged and every prior e2e leg
+> was re-run green. GPL-3.0, licence inside the package.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port — 0.3.2 status/stress/capacity job (2026-11-25): the field-shape read, red→green mappings, the second command's glue, the two-mod status leg (default/control/selftest), the six re-run legs and all ladder/gate evidence.
+
+## 0.3.3 — the consumer-side headlight readout (2026-11-25)
+
+### The slice, the gap line and the first gate
+
+> **Gap line** (0.3.2's own `## Next slice`): "make the readout genuinely consumer-side — bind
+> it to a Bells & Whistles block … the next slice makes a placed `bellsandwhistles:headlight` the
+> queried object and scans its adjacent block entities for the Create source." Gap 7
+> (`no block entity, entity, menu, renderer, config or network code`) still holds: the port adds
+> no BE of its own.
+
+**First gate — open, not `blocked`.** Evidence: `gate-0.3.3.md`. The pin exposes
+`LevelRef::block(host, pos) -> Option<BlockKey>` (`mod_api_generated_host.rs:1742`, API 381),
+`KeysHost::block_key(id)` (`:22`) and `Host::block_entity(level, pos)` /
+`BlockEntityRef::data(host)` (`host/block_entities.rs:10-11,55-58`) — so a placed block can be
+identified at its own position and its face neighbours resolved. The pin has no dedicated block
+neighbour iterator; the six face offsets are computed in this port's pure
+`HEADLIGHT_NEIGHBOURS` and each is resolved with those position lookups.
+
+**Why it fits the tier:** class `content`, tier `deep`. This is a read of world state from one
+of this port's own placed blocks; it adds no Create mechanic, no solver, no block entity and no
+Rust link to another port. `ports/create/**` was not edited and no Create Rust symbol is named.
+
+### Red → green (unit)
+
+The selection test was written before any lookup or glue. RED (`red-0.3.3-test.log`, exit 101):
+
+```
+error[E0425]: cannot find value `HEADLIGHT_NEIGHBOURS` in module `super`
+    --> src/runtime.rs:1274:32
+error[E0425]: cannot find function `headlight_reading` in module `super`
+    --> src/runtime.rs:1295:29
+error[E0422]: cannot find struct, variant or union type `NeighbourPublication` in module `super`
+    --> src/runtime.rs:1296:20
+error[E0422]: cannot find struct, variant or union type `HeadlightReading` in module `super`
+    --> src/runtime.rs:1309:20
+error: could not compile `horizon-bellsandwhistles` (lib test) due to 8 previous errors
+```
+
+GREEN (`green-0.3.3-mapping-test.log`, **20 passed** — the two new tests plus 0.3.2's 18):
+`HEADLIGHT_NEIGHBOURS` is exactly the six faces; `headlight_reading` picks the first neighbour
+publishing a recognised `NetworkStatus` or a non-zero `Stress`, maps it through the 0.3.1/0.3.2
+functions, and reports `source = none`, `Idle / 0` when no face neighbour publishes. **Only after
+green** did `src/support.rs` gain the third command, the headlight block lookup and the six-face
+scan.
+
+### Green ladder (pin `0a875da`)
+
+Every Rust step ran in a `build-slot.sh` lease, forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`),
+`CARGO_INCREMENTAL=0`, no `--target-dir`. `sdk-test.log` was regenerated from the final green
+run **after** the builds, because the remote `pull_port` overwrites same-named evidence logs.
+README (which is packed) was edited before the final build; `notes.md`/`VALIDATION.md` are not
+packed.
+
+| Step | Result | Log |
+|---|---|---|
+| `cargo test --offline` (after the final build) | **20 passed / 0 failed** | `sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | 0 warnings, `Checking horizon-bellsandwhistles v0.3.3` | `sdk-0.3.3-clippy.log` |
+| `cargo fmt --check` | exit 0 | `sdk-0.3.3-fmt.log` |
+| `rm -f Cargo.lock && cargo horizon-mod build` ×2 | `cmp`-identical, **194,359 B**, SHA-256 `7bf30806…f63fa3` | `sdk-0.3.3-build.log`, `sdk-0.3.3-build-second.log`, `sdk-0.3.3-sha256.log` |
+| `cargo horizon-mod check bellsandwhistles.hmod` | `bellsandwhistles 0.3.3 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, exit 0 | `sdk-0.3.3-check.log` |
+| `fits --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, exit 0 | `sdk-0.3.3-fits-0a875da.log` |
+| `fits --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, exit 0 | `sdk-0.3.3-fits-0b14f8a.log` |
+| static content (launcher's prepared 26.3 root as `HORIZON_RES`) | `blocks=36 models=86`, OK | run output |
+| package gate | **1/1** — `package matches the tree`, 328 entries, R9 clean, no lock | — |
+| e2e log gate | **37/37 ok**, `missing-exit=0 bad-exit=0` | — |
+
+Both `fits` calls used `HORIZON_SDK_BASE=ports/_shared/sdk` with full 40-hex shas (the release API
+404s on short ids). No local `Block`/`Item` type variants were introduced, so the `0b14f8a`
+comparison stays green. The launcher's single-mod build printed
+`Compiling bellsandwhistles (1 of 1)` (`build-0.3.3.log`); the two-mod build exported a game whose
+manifest says `version = "0.3.3"` and whose three `src/*.rs` are byte-identical to this port
+(`build-game-0.3.3.log`). Stale bellsandwhistles `native-*` tags were removed before both
+builds; `E2E_TMP` stayed under `~/.cache/horizon-e2e`, never `/tmp`.
+
+### In-game transcript (two-mod game: bellsandwhistles 0.3.3 + create 0.1.2)
+
+```
+driven-rig: motor=create:creative_motor shaft=create:shaft press=create:mechanical_press headlight=bellsandwhistles:headlight
+create publish reply: … CREATE_NETWORK published x=301 y=101 z=0 speed=16 stress=8 capacity=16384 status=Running
+driven headlight reply: BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,101,0 status=Running stress=8
+PASS: this port's headlight parsed its face neighbour's status=Running stress=8
+plain-stone headlight reply: … BELLS_HEADLIGHT_STATUS x=306 y=102 z=0 source=none status=Idle stress=0
+PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)
+no-headlight reply: BELLS_HEADLIGHT_STATUS refused: no bellsandwhistles:headlight at 307 102 0
+PASS: a position without this port's headlight is refused
+PASS: consumer-side headlight gate closed … + EXIT:0
+```
+
+| Leg | Log | Result |
+|---|---|---|
+| headlight-status default (`HEADLIGHT_STATUS=1`) | `e2e-0.3.3-headlight-status.log` | `PASS … source=301,101,0 status=Running stress=8` + `EXIT:0` |
+| headlight-status control (`CONTROL_HEADLIGHT_STATUS=1`, unmodded nightly) | `e2e-0.3.3-headlight-status-control.log` | `FAIL … Unknown or incomplete command` + `EXIT:1` |
+| headlight-status selftest (`SELFTEST=headlight-status`) | `e2e-0.3.3-headlight-status-selftest.log` | `FAIL: driven headlight readout: expected … status=Idle stress=0, got … status=Running stress=8` + `EXIT:1` |
+| the 10 prior leg kinds, re-run on the 0.3.3 game | `e2e-0.3.3-{default,counterfactual,control,selftest,crossmod,crossmod-control,crossmod-selftest,status,status-control,status-selftest}.log` | default/counterfactual/crossmod/status `PASS` + `EXIT:0`; the six fail-capable legs `FAIL` + `EXIT:1` |
+
+### Coverage (new family)
+
+| Family | State | Evidence |
+|---|---|---|
+| a placed `bellsandwhistles:headlight` as the queried object | **tested** | block lookup at `301 102 0` reads back `bellsandwhistles:headlight`; a position without it is refused (`e2e-0.3.3-headlight-status.log`) |
+| six-face neighbour scan → Create source | **tested** | `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,101,0 status=Running stress=8`; plain-stone `source=none status=Idle stress=0` differential; unit `headlight_reads_the_publishing_face_neighbour_not_the_plain_one` + `headlight_scans_the_six_faces_of_its_own_position` |
+| existing 36 blocks, items, loot, tags, 40 recipes, three commands | unchanged, all legs re-run green | `e2e-0.3.3-*.log` |
+
+### Changelog (0.3.3)
+
+> **0.3.3 — the consumer-side half of the Create cross-mod gate.** Adds
+> `/bellsandwhistles headlight-status <pos>`, the pure `HEADLIGHT_NEIGHBOURS` /
+> `headlight_reading` selection and the `NeighbourPublication` / `HeadlightReading` values. The
+> queried object is one of this port's own placed headlights; the command confirms the block at
+> that position and walks its six face neighbours for Create's published `NetworkStatus` / `Stress`
+> through the SDK block-entity data API. A driven motor → shaft → press network reads
+> `source=301,101,0 status=Running stress=8`, plain stone reads `source=none status=Idle stress=0`,
+> and a position without our headlight is refused. No Create Rust symbol is linked, no block
+> entity is added, and `ports/create/**` was not touched. All 36 blocks, items, loot, tags and 40
+> recipes are unchanged and every prior e2e leg was re-run green. GPL-3.0, licence inside the
+> package.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices — 0.3.3 consumer-side headlight job (2026-11-25): the SDK gate grep, red→green `headlight_reading`, the third command's glue, the two-mod headlight leg (default/control/selftest), the ten re-run legs and all ladder/gate evidence.
+
+## 0.3.4 — two publishing headlight neighbours (2026-11-25)
+
+### The slice, the gap line and why it fits
+
+> **Gap line** (0.3.3's own `## Next slice`): "prove the headlight selection rule's remaining
+> branch — a headlight with **two** publishing face neighbours. 0.3.3 proved 'one driven neighbour
+> vs none'; the pure rule also says which of two it reports (down first), and that choice is not
+> yet proven in game." Gap 7 (`no block entity, entity, menu, renderer, config or network code`)
+> still holds: a second-source precedence check stays a read. The alternative, a per-tick re-solve
+> in `block_entity_tick`, remains `blocked(no-level-in-tick-event)` and is SDK-bound.
+
+**Why it fits the tier:** class `content`, tier `deep`. It reads world state from one of this
+port's own placed blocks and adds no Create mechanic, no solver, no block entity and no Rust link
+to another port. `ports/create/**` was not edited and no Create Rust symbol is named.
+
+**What changed in the rule:** 0.3.3's pure `headlight_reading(neighbours)` picked the *first*
+publishing neighbour in the order supplied, so the down-first choice was an artefact of the game
+glue's loop order rather than a property of the rule. 0.3.4 replaces it with
+`headlight_reading_at(origin, neighbours)`, which ranks publishing neighbours by their index in
+`HEADLIGHT_NEIGHBOURS` (down, west, east, north, south, up). The winner is now independent of scan
+order; `support.rs` passes the headlight's own position so the in-game selection uses it.
+
+### Red → green (unit)
+
+The two-neighbour test was written before the face-ranked lookup. RED (`red-0.3.4-test.log`,
+exit 101):
+
+```
+error[E0425]: cannot find function `headlight_reading_at` in module `super`
+    --> src/runtime.rs:1416:24
+     |
+  80 | pub(crate) fn headlight_reading(neighbours: &[NeighbourPublication]) -> HeadlightReading {
+     | ---------------------------------------------------------------------------------------- similarly named function `headlight_reading` defined here
+...
+1416 |                 super::headlight_reading_at([301, 102, 0], &neighbours),
+     |                        ^^^^^^^^^^^^^^^^^^^^
+     |
+help: a function with a similar name exists
+     |
+1416 +                 super::headlight_reading([301, 102, 0], &neighbours),
+     |
+error: could not compile `horizon-bellsandwhistles` (lib test) due to 1 previous error
+```
+
+GREEN (`green-0.3.4-mapping-test.log`, **21 passed** — the new test plus 0.3.3's 20):
+`headlight_reading_at` ranks publishing neighbours by face index, so `down` is reported whether
+the neighbours arrive east-first or down-first. **Only after green** did `src/support.rs` switch
+from `headlight_reading(&neighbours)` to `headlight_reading_at(pos, &neighbours)`.
+
+### Green ladder (pin `0a875da`)
+
+Every Rust step ran in a `build-slot.sh` lease, forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`),
+`CARGO_INCREMENTAL=0`, no `--target-dir`. `sdk-test.log` and `sdk-0.3.4-clippy.log` were captured
+to a path outside the synced tree and restored after the last forwarded step — the remote
+`pull_port` otherwise overwrites same-named evidence logs with its older copies (trap confirmed
+again this slice). Neither `README.md` nor any packed source changed after the final build.
+
+| Step | Result | Log |
+|---|---|---|
+| `cargo test --offline` (after final build) | **21 passed / 0 failed** | `sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | 0 warnings, `Checking horizon-bellsandwhistles v0.3.4` | `sdk-0.3.4-clippy.log` |
+| `cargo fmt --check` | exit 0 | `sdk-0.3.4-fmt.log` |
+| `rm -f Cargo.lock && cargo horizon-mod build` ×2 | `cmp`-identical, **195,637 B**, SHA-256 `f290ba3f…0292c` | `sdk-0.3.4-build.log`, `sdk-0.3.4-build-second.log`, `sdk-0.3.4-sha256.log` |
+| `cargo horizon-mod check bellsandwhistles.hmod` | `bellsandwhistles 0.3.4 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, exit 0 | `sdk-0.3.4-check.log` |
+| `fits --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, exit 0 | `sdk-0.3.4-fits-0a875da.log` |
+| `fits --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, exit 0 | `sdk-0.3.4-fits-0b14f8a.log` |
+| static content (launcher's prepared 26.3 root as `HORIZON_RES`) | `blocks=36 models=86`, OK | run output |
+| package gate | **1/1** — `package matches the tree`, 328 entries, R9 clean, no lock | — |
+| e2e log gate | **40/40 ok**, `missing-exit=0 bad-exit=0` | — |
+
+Both `fits` calls used the full 40-hex shas (the release API 404s on short ids). No stale
+bellsandwhistles `native-*` tags existed before the launcher builds, so nothing was removed;
+`E2E_TMP` stayed under `~/.cache/horizon-e2e`, never `/tmp`. The single-mod build printed
+`Compiling bellsandwhistles (1 of 1)` (`build-0.3.4.log`); the two-mod build exported a game whose
+manifest says `version = "0.3.4"` and whose three `src/*.rs` are byte-identical to this port
+(`build-game-0.3.4.log`).
+
+### In-game transcript (two-mod game: bellsandwhistles 0.3.4 + create 0.1.2)
+
+```
+two-shaft rig: down=create:shaft east=create:shaft headlight=bellsandwhistles:headlight
+down publish reply: … CREATE_NETWORK published x=301 y=101 z=0 speed=16 stress=8 capacity=16384 status=Running
+Create published status=Running stress=8 into the DOWN shaft's saved NBT
+east publish reply: CREATE_NETWORK x=302 y=102 z=0 speed=16 stress=0 capacity=16384 status=Running / CREATE_NETWORK published x=302 y=102 z=0 speed=16 stress=0 capacity=16384 status=Running
+Create published into the EAST shaft too (two publishing face neighbours)
+two-neighbour headlight reply: BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,101,0 status=Running stress=8
+PASS: with two publishing face neighbours the headlight reports the down shaft (source=301,101,0 status=Running stress=8)
+plain-stone headlight reply: … BELLS_HEADLIGHT_STATUS x=306 y=102 z=0 source=none status=Idle stress=0
+PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)
+PASS: two-neighbour headlight gate closed — down wins over east (source=301,101,0 status=Running stress=8) with a plain-stone Idle/0 differential
+EXIT:0
+```
+
+Both neighbours were genuine publishers: the east shaft's published values (`Running / stress=0`)
+were printed and asserted before the readout, so the down-first choice was not vacuous.
+
+| Leg | Log | Result |
+|---|---|---|
+| headlight-source default (`HEADLIGHT_SOURCE=1`) | `e2e-0.3.4-headlight-source.log` | `PASS … source=301,101,0 status=Running stress=8` + `EXIT:0` |
+| headlight-source control (`CONTROL_HEADLIGHT_SOURCE=1`, unmodded nightly) | `e2e-0.3.4-headlight-source-control.log` | `FAIL … Unknown or incomplete command` + `EXIT:1` |
+| headlight-source selftest (`SELFTEST=headlight-source`) | `e2e-0.3.4-headlight-source-selftest.log` | `FAIL: two-neighbour headlight readout: expected … source=302,102,0 …, got … source=301,101,0 …` + `EXIT:1` |
+| the 37 prior leg kinds | `e2e-0.2.1-*.log` … `e2e-0.3.3-*.log` | all still green; `check-e2e-logs.py bellsandwhistles-e2e --strict` → `logs=40 ok=40 missing-exit=0 bad-exit=0` |
+
+### Coverage (new family)
+
+| Family | State | Evidence |
+|---|---|---|
+| two publishing face neighbours → down-first selection | **tested** | `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,101,0 status=Running stress=8` in `e2e-0.3.4-headlight-source.log`; east neighbour's own `CREATE_NETWORK published x=302 y=102 z=0 … Running` asserted first; plain-stone `source=none status=Idle stress=0` differential; `SELFTEST=headlight-source` inverts the source; unit `headlight_prefers_down_over_east_when_both_publish` |
+| existing 36 blocks, items, loot, tags, 40 recipes, three commands | unchanged, all prior legs green | the 37 prior `e2e-*.log` files; package gate `package matches the tree` |
+
+### Changelog (0.3.4)
+
+> **0.3.4 — two publishing headlight neighbours.** The selection rule is now a face-ranked pure
+> function, `headlight_reading_at(origin, neighbours)`, so down-first precedence no longer depends
+> on the order the game glue scans neighbours. In game, two driven Create shafts publish into the
+> face neighbours of one of this port's placed headlights — below (`Running / stress=8`) and east
+> (`Running / stress=0`) — and the readout reports the down shaft
+> `source=301,101,0 status=Running stress=8`; plain stone reads `source=none status=Idle stress=0`
+> and `SELFTEST=headlight-source` inverts the source and fails. No Create Rust symbol is linked, no
+> block entity is added, and `ports/create/**` was not touched. All 36 blocks, items, loot, tags and
+> 40 recipes are unchanged and all 37 prior e2e logs remain green. GPL-3.0, licence inside the
+> package.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices — 0.3.4 two-neighbour job (2026-11-25): the red→green face-ranked selection, the switched command glue, the two-shaft game leg (default/control/selftest), the 37 re-audited prior logs and all ladder/gate evidence.
+
+## 0.3.5 — west-vs-east face-order precedence (2026-11-25)
+
+### The slice, the gap line and why it fits
+
+> **Gap line** (0.3.4's own `## Next slice`): "prove the rest of the face-order precedence, not
+> just that down is first — a headlight with two publishing neighbours **west** (`300 102 0`) and
+> **east** (`302 102 0`) at its own y, and no publishing neighbour below. 0.3.3 proved one vs none
+> and 0.3.4 proved down-vs-east; the pure `HEADLIGHT_NEIGHBOURS` order also ranks west (1) before
+> east (2), and that pair is unproven."
+
+**Why it fits the tier:** class `content`, tier `deep`. This is one more read of world state from
+one of this port's own placed headlights; it adds no Create mechanic, no solver, no block entity and
+no Rust link to another port. `ports/create/**` was not edited and no Create Rust symbol is named.
+The package has been `kind = "native-mod"` since 0.2.0, so no registry kind changes.
+
+### Red → green (unit, then in game)
+
+The unit test `headlight_prefers_west_over_east_when_both_publish` was written **before** any change
+and run first (`unit-first-0.3.5.log`, exit 0, 22 passed). It passed immediately: 0.3.4's
+`headlight_reading_at` already ranks by `HEADLIGHT_NEIGHBOURS` face index, where west is 1 and east
+is 2, so the pure rule needed no change. That is recorded as a fact rather than simulated with a
+deleted function. The **fail-capable red** for this slice is therefore the in-game leg, run before
+the west-drive glue existed (`NO_WEST_PUBLISH=1`: no west shaft, east driven), verbatim from
+`e2e-0.3.5-red-face-order.log`:
+
+```
+face-order rig: below=minecraft:stone west=minecraft:air east=create:shaft headlight=bellsandwhistles:headlight
+Create published status=Running stress=8 into the EAST shaft's saved NBT
+west publish reply: CREATE_NETWORK x=300 y=102 z=0 speed=0 stress=0 capacity=0 status=Idle / CREATE_NETWORK published x=300 y=102 z=0 speed=0 stress=0 capacity=0 status=Idle
+face-order headlight reply: BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0 status=Running stress=8
+FAIL: face-order headlight readout: expected 'BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=300,102,0 status=Running stress=8', got 'BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0 status=Running stress=8'
+EXIT:1
+```
+
+GREEN: after adding the west network (its own motor and press, driven along z so neither machine
+lands on the headlight), the same assertion reads the west source. The east publication is asserted
+first in both runs, so the west choice is not vacuous.
+
+### Green ladder (pin `0a875da`)
+
+Every Rust step ran in a `build-slot.sh` lease, forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`),
+`CARGO_INCREMENTAL=0`, no `--target-dir`. Logs were captured outside the synced tree and copied to
+evidence after the last forwarded step — the remote `pull_port` overwrites same-named evidence logs
+with older copies (trap confirmed again). The packed README was edited before the final build;
+`notes.md`/`VALIDATION.md` are not packed.
+
+| Step | Result | Log |
+|---|---|---|
+| `cargo test --offline` (after final build) | **22 passed / 0 failed** | `sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | 0 warnings, `Checking horizon-bellsandwhistles v0.3.5` | `sdk-0.3.5-clippy.log` |
+| `cargo fmt --check` | exit 0 | `sdk-0.3.5-fmt.log` |
+| `rm -f Cargo.lock && cargo horizon-mod build` ×2 | `cmp`-identical, **196,103 B**, SHA-256 `31712416…e98e6ae` | `sdk-0.3.5-build.log`, `sdk-0.3.5-build-second.log`, `sdk-0.3.5-sha256.log` |
+| `cargo horizon-mod check bellsandwhistles.hmod` | `bellsandwhistles 0.3.5 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, exit 0 | `sdk-0.3.5-check.log` |
+| `fits --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, exit 0 | `sdk-0.3.5-fits-0a875da.log` |
+| `fits --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, exit 0 | `sdk-0.3.5-fits-0b14f8a.log` |
+| static content | `blocks=36 models=86`, every state/model/loot/recipe resolves | run output |
+| package gate | **1/1** — `package matches the tree`, 328 entries, R9 clean, no lock | — |
+| e2e log gate | **44/44 ok**, `missing-exit=0 bad-exit=0` | — |
+
+Both `fits` calls used `HORIZON_SDK_BASE=ports/_shared/sdk` with the full 40-hex shas (the release
+API 404s on short ids). No stale bellsandwhistles `native-*` tags existed before the launcher
+builds (the ones present belong to other ports); `E2E_TMP` stayed under `~/.cache/horizon-e2e`,
+never `/tmp`. The single-mod build printed `Compiling bellsandwhistles (1 of 1)`
+(`build-0.3.5.log`); the two-mod build printed `Compiling bellsandwhistles (1 of 2)` /
+`Compiling create (2 of 2)` and exported a game whose manifest says `version = "0.3.5"` and whose
+three `src/*.rs` are byte-identical to this port (`build-game-0.3.5.log`).
+
+### In-game transcript (two-mod game: bellsandwhistles 0.3.5 + create 0.1.2)
+
+```
+face-order rig: below=minecraft:stone west=create:shaft east=create:shaft headlight=bellsandwhistles:headlight
+east publish reply: … CREATE_NETWORK published x=302 y=102 z=0 speed=16 stress=8 capacity=16384 status=Running
+Create published status=Running stress=8 into the EAST shaft's saved NBT
+west publish reply: CREATE_NETWORK x=300 y=102 z=0 speed=16 stress=8 capacity=16384 status=Running / CREATE_NETWORK published x=300 y=102 z=0 speed=16 stress=8 capacity=16384 status=Running
+face-order headlight reply: BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=300,102,0 status=Running stress=8
+PASS: with west and east publishing at its own y, the headlight reports the west shaft (source=300,102,0 status=Running stress=8)
+plain-stone headlight reply: … BELLS_HEADLIGHT_STATUS x=306 y=102 z=0 source=none status=Idle stress=0
+PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)
+PASS: face-order gate closed — west wins over east (source=300,102,0 status=Running stress=8) with plain stone below and a plain-stone Idle/0 differential
+EXIT:0
+```
+
+| Leg | Log | Result |
+|---|---|---|
+| face-order default (`HEADLIGHT_FACE_ORDER=1`) | `e2e-0.3.5-headlight-face-order.log` | `PASS … source=300,102,0 status=Running stress=8` + `EXIT:0` |
+| face-order red (`NO_WEST_PUBLISH=1`) | `e2e-0.3.5-red-face-order.log` | `FAIL … expected source=300,102,0 …, got source=302,102,0 …` + `EXIT:1` |
+| face-order control (`CONTROL_HEADLIGHT_FACE_ORDER=1`, unmodded nightly) | `e2e-0.3.5-headlight-face-order-control.log` | `FAIL … Unknown or incomplete command` + `EXIT:1` |
+| face-order selftest (`SELFTEST=headlight-face-order`) | `e2e-0.3.5-headlight-face-order-selftest.log` | `FAIL … expected source=302,102,0 …, got source=300,102,0 …` + `EXIT:1` |
+| the 40 prior logs | `e2e-0.2.1-*.log` … `e2e-0.3.4-*.log` | unchanged and green; the strict gate audits all 44 together |
+
+### Coverage (new family)
+
+| Family | State | Evidence |
+|---|---|---|
+| west-vs-east face precedence at the headlight's own y | **tested** | `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=300,102,0 status=Running stress=8` in `e2e-0.3.5-headlight-face-order.log`; the east neighbour's own `CREATE_NETWORK published x=302 y=102 z=0 … Running` asserted first; the red run without a west publisher reads the east source; `SELFTEST=headlight-face-order` inverts the source; unit `headlight_prefers_west_over_east_when_both_publish` |
+| existing 36 blocks, items, loot, tags, 40 recipes, four commands | unchanged, all prior logs green | the 40 prior `e2e-*.log` files; package gate `package matches the tree` |
+
+### Changelog (0.3.5)
+
+> **0.3.5 — west-vs-east face-order precedence.** Proves the rest of the face order the pure
+> selection already encodes: two driven Create shafts publish into the west and east faces of one
+> of this port's placed headlights at its own y, with plain stone below, and the readout reports the
+> west neighbour `source=300,102,0 status=Running stress=8`. A run without the west publisher
+> reports the east source and fails; `SELFTEST=headlight-face-order` inverts the source and fails.
+> No Create Rust symbol is linked, no block entity is added, and `ports/create/**` was not touched.
+> All 36 blocks, items, loot, tags and 40 recipes are unchanged and all 40 prior e2e logs remain
+> green. GPL-3.0, licence inside the package.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port — 0.3.5 west-vs-east face-order job (2026-11-25): the unit characterization first, the in-game red/with-held-publisher → green/with-both-publishers rig, the new leg (default/red/control/selftest), the 40 re-audited prior logs and all ladder/gate evidence.
+
+## 0.3.6 — east-vs-north face-order precedence (2026-11-25)
+
+### The slice, the gap line and why it fits
+
+> **Gap line** (0.3.5's own `## Next slice`): "extend the face-order chain off the x axis — east
+> vs north. 0.3.4 proved down (0) beats east (2), 0.3.5 proved west (1) beats east (2); the next
+> unproven pair is east (2) vs north (3), with no west or down publisher."
+
+**Why it fits the tier:** class `content`, tier `deep`. This is one more read of world state from
+one of this port's own placed headlights; it adds no Create mechanic, no solver, no block entity and
+no Rust link to another port. `ports/create/**` was not edited and no Create Rust symbol is named.
+The package has been `kind = "native-mod"` since 0.2.0, so no registry kind changes. GPL-3.0; the
+full source and licence travel inside the package.
+
+### Red → green (unit characterization, then the in-game rig)
+
+The unit test `headlight_prefers_east_over_north_when_both_publish` was written **before** any
+change and run first (`unit-first-0.3.6.log`, exit 0, 23 passed). It passed immediately: 0.3.4's
+`headlight_reading_at` already ranks by `HEADLIGHT_NEIGHBOURS` face index, where east is 2 and north
+is 3. That is recorded as a fact, not simulated with a deleted function. Per the brief the
+**fail-capable red** is therefore the in-game leg with only the north shaft publishing
+(`NO_EAST_PUBLISH=1`, exactly as 0.3.5 held back the west publisher), verbatim from
+`e2e-0.3.6-red-face-order-z.log`:
+
+```
+face-order-z rig: below=minecraft:stone west=minecraft:air north=create:shaft east=minecraft:air headlight=bellsandwhistles:headlight
+north publish reply: … CREATE_NETWORK published x=301 y=102 z=-1 speed=16 stress=0 capacity=16384 status=Running
+east publish reply: CREATE_NETWORK x=302 y=102 z=0 speed=0 stress=0 capacity=0 status=Idle / CREATE_NETWORK published x=302 y=102 z=0 speed=0 stress=0 capacity=0 status=Idle
+face-order-z headlight reply: BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,102,-1 status=Running stress=0
+FAIL: face-order-z headlight readout: expected 'BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0 status=Running stress=8', got 'BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,102,-1 status=Running stress=0'
+EXIT:1
+```
+
+GREEN: after driving the east network (its own motor at `302 102 -1` and press at `302 102 1`,
+along z so neither machine lands on the headlight), the same assertion reads the east source. The
+north publication is asserted first in both runs, so the east choice is not vacuous. The east
+shaft's motor and the north shaft's motor occupy different x (`302 102 -1` vs `301 102 -2`), so the
+two Create networks stay independent.
+
+### Green ladder (pin `0a875da`)
+
+Every Rust step ran in a `build-slot.sh` lease forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`),
+`CARGO_INCREMENTAL=0`, no `--target-dir`. Logs were captured outside the synced tree and copied to
+evidence after the last forwarded step — the remote `pull_port` otherwise overwrites same-named
+logs with older copies (trap confirmed again). The packed README was edited before the final build;
+`notes.md`/`VALIDATION.md` are not packed.
+
+| Step | Result | Log |
+|---|---|---|
+| `cargo test --offline` (unit characterization, before any change) | **23 passed / 0 failed** | `unit-first-0.3.6.log` |
+| `cargo test --offline` (regenerated after the final build) | **23 passed / 0 failed** | `sdk-test.log` |
+| `cargo clippy --all-targets --offline -- -D warnings` | 0 warnings, `Checking horizon-bellsandwhistles v0.3.6` | `sdk-0.3.6-clippy.log` |
+| `cargo fmt --check` | exit 0 | `sdk-0.3.6-fmt.log` |
+| `rm -f Cargo.lock && cargo horizon-mod build` ×2 | `cmp`-identical, **196,432 B**, SHA-256 `5cf25dbf…f74a5c` | `sdk-0.3.6-build.log`, `sdk-0.3.6-build-second.log`, `sdk-0.3.6-sha256.log` |
+| `cargo horizon-mod check bellsandwhistles.hmod` | `bellsandwhistles 0.3.6 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, exit 0 | `sdk-0.3.6-check.log` |
+| `fits --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, exit 0 | `sdk-0.3.6-fits-0a875da.log` |
+| `fits --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, exit 0 | `sdk-0.3.6-fits-0b14f8a.log` |
+| static content | `blocks=36 models=86`, OK | run output |
+| package gate | **1/1** — `package matches the tree`, 328 entries, R9 clean, no lock | — |
+| e2e log gate | **67/67 ok**, `missing-exit=0 bad-exit=0` | — |
+
+Both `fits` calls used `HORIZON_SDK_BASE=ports/_shared/sdk` with the full 40-hex shas (the release
+API 404s on short ids). No stale bellsandwhistles `native-*` tags existed before the launcher
+builds; `E2E_TMP` stayed under `~/.cache/horizon-e2e`, never `/tmp`. The single-mod build printed
+`Compiling bellsandwhistles (1 of 1)` (`build-0.3.6.log`); the two-mod build printed
+`Compiling bellsandwhistles (1 of 2)` / `Compiling create (2 of 2)` and exported a game whose
+manifest says `version = "0.3.6"` and whose three `src/*.rs` are byte-identical to this port
+(`build-game-0.3.6.log`).
+
+**Infrastructure note (honest):** the launcher's SDK-assets cache had been evicted and the upstream
+SDK release currently answers 404 — the cached
+`native/sdk/0a875da…/runtime-x86_64-unknown-linux-gnu.tar.xz` is a saved HTTP error body. Before
+this slice the campaign had already observed that upstream outage. The two builds above succeeded
+after an **offline cache repair**: the launcher's own extracted pin slices in
+`native/prebuilt-package/` were hard-linked into `native/prebuilt/<build>-x86_64-unknown-linux-gnu-client/{runtime,api}`
+with valid stamps, so the launcher reported "Using the mod tools for the Nov 20 update kept from an
+earlier build". No SDK bytes were invented or altered; the compile used the same pinned slices as
+the 0.3.5 game. This is recorded so a reviewer can reproduce it; if that repair is unavailable on
+another box, the game half of this slice would be `blocked(in-game-green: launcher-sdk-assets)`.
+
+### In-game transcript (two-mod game: bellsandwhistles 0.3.6 + create 0.1.2)
+
+```
+face-order-z rig: below=minecraft:stone west=minecraft:air north=create:shaft east=create:shaft headlight=bellsandwhistles:headlight
+north publish reply: … CREATE_NETWORK published x=301 y=102 z=-1 speed=16 stress=0 capacity=16384 status=Running
+east publish reply: CREATE_NETWORK x=302 y=102 z=0 speed=16 stress=8 capacity=16384 status=Running / CREATE_NETWORK published x=302 y=102 z=0 speed=16 stress=8 capacity=16384 status=Running
+face-order-z headlight reply: BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0 status=Running stress=8
+PASS: with east and north publishing at its own y, the headlight reports the east shaft (source=302,102,0 status=Running stress=8)
+plain-stone headlight reply: … BELLS_HEADLIGHT_STATUS x=306 y=102 z=0 source=none status=Idle stress=0
+PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)
+PASS: face-order-z gate closed — east wins over north (source=302,102,0 status=Running stress=8) with no west/down publisher and a plain-stone Idle/0 differential
+EXIT:0
+```
+
+| Leg | Log | Result |
+|---|---|---|
+| face-order-z default (`HEADLIGHT_FACE_ORDER_Z=1`) | `e2e-0.3.6-headlight-face-order-z.log` | `PASS … source=302,102,0 status=Running stress=8` + `EXIT:0` |
+| face-order-z red (`NO_EAST_PUBLISH=1`) | `e2e-0.3.6-red-face-order-z.log` | `FAIL … got source=301,102,-1 …` + `EXIT:1` |
+| face-order-z control (`CONTROL_HEADLIGHT_FACE_ORDER_Z=1`, unmodded nightly) | `e2e-0.3.6-headlight-face-order-z-control.log` | `FAIL … Unknown or incomplete command` + `EXIT:1` |
+| face-order-z selftest (`SELFTEST=headlight-face-order-z`) | `e2e-0.3.6-headlight-face-order-z-selftest.log` | `FAIL … expected source=301,102,-1 …, got source=302,102,0 …` + `EXIT:1` |
+| the 22 prior leg kinds, re-run on the 0.3.6 game | `e2e-0.3.6-*.log` | green by verdict (10 `PASS`/`EXIT:0`, 12 `FAIL`/`EXIT:1`); the strict gate audits all 67 logs together |
+
+### Coverage (new family)
+
+| Family | State | Evidence |
+|---|---|---|
+| east-vs-north face precedence at the headlight's own y | **tested** | `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0 status=Running stress=8` in `e2e-0.3.6-headlight-face-order-z.log`; the north neighbour's own `CREATE_NETWORK published x=301 y=102 z=-1 … status=Running` asserted first; plain stone below and air west (no competing publisher); the red run with only the north publisher reads `source=301,102,-1`; `SELFTEST=headlight-face-order-z` inverts the source; unit `headlight_prefers_east_over_north_when_both_publish` |
+| existing 36 blocks, items, loot, tags, 40 recipes, four commands | unchanged, all prior legs green | the earlier `e2e-*.log` files plus the 22 `e2e-0.3.6-*.log` re-runs; package gate `package matches the tree` |
+
+### Changelog (0.3.6)
+
+> **0.3.6 — east-vs-north face-order precedence.** Extends the face order the pure selection already
+> encodes off the x axis: two driven Create shafts publish into the east and north faces of one of
+> this port's placed headlights at its own y, with nothing west or below, and the readout reports the
+> east neighbour `source=302,102,0 status=Running stress=8`. A run with only the north publisher
+> reports `source=301,102,-1` and fails; `SELFTEST=headlight-face-order-z` inverts the source and
+> fails. No Create Rust symbol is linked, no block entity is added, and `ports/create/**` was not
+> touched. All 36 blocks, items, loot, tags and 40 recipes are unchanged; all prior e2e legs were
+> re-run green on the 0.3.6 game. GPL-3.0, licence inside the package.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-port — 0.3.6 east-vs-north face-order job (2026-11-25): the unit characterization first, the in-game red/with-held-publisher → green/with-both-publishers rig, the new leg (default/red/control/selftest), the 22 re-run legs, the offline launcher-cache repair and all ladder/gate evidence.
+
+## Re-pin to 11cd443 (2026-12-09)
+
+**Why.** ARCHITECTURE.md §5 (2026-12-09) moved the campaign pin from `0a875da` to
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`: every `sdk-0a875da…` asset answers HTTP **404**, so a
+package at the retired pin can never be rebuilt. 0.3.6 was "verified but unpublished (upstream 404)";
+this is its **held-version re-cut** as **0.3.7**. The move is strictly additive (+70 hooks, +135
+handles, +178 types, +12 traits, +5 functions; 0 removals, 0 changed signatures), and `package_format`
+6, `content_api` "0.2", the mixins revision `e59da909…` and toolchain 1.99.1 are unchanged.
+
+**The manifest diff** — the re-cut *is* the delta; no Rust source changed.
+
+```
+-version = "0.3.6"
++version = "0.3.7"
+-horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
++horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+```
+
+`horizon-mod.toml:38` = `11cd4438f…`, `.horizon/sdk/build` = `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`,
+`Cargo.toml` `version = "0.3.7"` (kept in step, as at every slice since 0.3.0; the identity is
+`horizon-mod.toml`). Applied with `ports/tools/repin-port.sh bellsandwhistles --bump patch --apply`
+(exit 0), which also staged the pin's SDK into `.horizon/sdk/` and removed the two retired
+`.horizon/cache/<pin>` entries. `mixins`, `api`, `side`, `capabilities` and the 36 blocks / 40
+recipes / 323 content files are untouched.
+
+**The five gate lines.** Every cargo step ran through `ports/tools/build-slot.sh` (forwarded to the
+remote runner, no `BUILD_LOCAL=1`), `CARGO_INCREMENTAL=0`, no `--target-dir`. The port ships **no**
+`Cargo.lock` on purpose, so the ladder runs `rm -f Cargo.lock && cargo … --offline`; `--locked` is
+refused by cargo for that reason.
+
+| Step | Command | Result | Log |
+|---|---|---|---|
+| unit | `cargo test --offline` | **23 passed; 0 failed** | `evidence/bellsandwhistles/repin-11cd443/sdk-test.log` |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings**, `Checking horizon-bellsandwhistles v0.3.7` | `…/sdk-clippy.log` |
+| format | `cargo fmt --check` | `FMT_EXIT=0` | `…/sdk-clippy.log` |
+| registry check | `cargo horizon-mod check bellsandwhistles.hmod` | **EXIT 0**, `bellsandwhistles 0.3.7 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)` | `…/sdk-check.log` |
+| fits | `cargo horizon-mod fits bellsandwhistles.hmod --build 11cd4438f…` | `11cd443  made for`, **EXIT 0** | `…/sdk-fits-11cd443.log` |
+
+`check` and `fits` both name `11cd443`. Both needed
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+(var/migration/repin-execution.md §2). **`fits` runs locally**: the tool needs a signed SDK per build
+(`…/channel/sdk-<sha>/SHA256SUMS`) and only the campaign host carries that channel — forwarded, it
+exits 2 with `has no signed SDK`. A `fits --build 0b14f8a` also exits 2 for the same reason (the
+channel holds `11cd443` only); that is the channel's coverage, not a package defect.
+
+**Package.** `bellsandwhistles.hmod`, **196,430 B**, SHA-256
+`290134818cfc13eece46b5e77719d47526039465fafbe8f167499accd7084e37`, 328 entries — built twice,
+`cmp`-identical. The 0.3.6 package was 196,432 B / `5cf25dbf…f74a5c`; the 2-byte delta is the version
+string. `python3 ports/tools/verify-sdk-package.py bellsandwhistles` → **1/1** (`package matches the
+tree`, R9 clean, no packed `Cargo.lock`, skills gate PASS).
+
+**In game** (`launcher-game.sh build bellsandwhistles --rebuild` →
+`native-11cd443-da8ad03de592 built and selected`, `bellsandwhistles 0.3.7`):
+
+| Leg | Log | Result |
+|---|---|---|
+| default | `evidence/bellsandwhistles-e2e/e2e-0.3.7-default.log` | **`PASS:` + `EXIT:0`** — 74 PASS lines: 378 states accepted, 36/36 place and read back, 36 give, tab 36, placement/tags/light/drops, **all 40 carried recipes craft and consume their ingredients**, unknown ids refused |
+| counterfactual (`SELFTEST=1`) | `evidence/bellsandwhistles-e2e/e2e-0.3.7-selftest.log` | **`FAIL:` + `EXIT:1`** — `FAIL: SELFTEST: the false claim failed as required (minecraft:ladder dropped no mod item)` |
+
+```
+$ python3 ports/tools/check-e2e-logs.py bellsandwhistles-e2e --strict
+logs=69  ok=69  missing-exit=0  bad-exit=0        (exit 0)
+```
+
+Both logs are also kept in `evidence/bellsandwhistles/repin-11cd443/` beside `REPORT.md`; the
+`-e2e/` copies are the ones the strict gate globs (it reads `evidence/<mod>/e2e*.log` at the top
+level, so a subdirectory is invisible to it).
+
+**Behaviour is identical to 0.3.6.** The port's own `## Next slice` (north-vs-south face order) is a
+new rig — `NO_NORTH_PUBLISH`, `HEADLIGHT_FACE_ORDER_S`, a `SELFTEST=headlight-face-order-s` branch —
+i.e. a slice in its own right, not a cheap delta, so the re-cut carries no behaviour change.
+
+**Publishing is still owed.** The GitLab audit filed the 0.3.6 request (MR !1947) but **no archive is
+attached** (GitHub releases unusable); 0.3.7 needs its own change request carrying this package.
+
+Skills: superpowers/using-superpowers,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices — re-pin job (2026-12-09): pin and version only, no Rust change; the five gates, the two game legs and the strict audit above are the applied checks.
+
+## Slice — north-vs-south face precedence: blocked (2026-12-09, SDK 11cd443)
+
+**Outcome: `blocked(no-crossmod-game-at-11cd443)`. No version was made; 0.3.7 stays delivered.**
+
+### The family and the gap line
+
+> **Gap line** (this port's own `## Next slice`): "continue the face-order chain along z — **north vs
+> south**. 0.3.4 proved down (0) beats east (2), 0.3.5 west (1) beats east (2), 0.3.6 east (2) beats
+> north (3); the next unproven pair is north (3) vs south (4)."
+
+The family itself is sound and the pure rule already encodes it, so this stop is **not** about a
+missing API on this side. It is about the *proof*: every leg in the face-order chain needs a genuine
+Create publisher (`create:shaft` with its `create:creative_motor` and `create:mechanical_press`) in
+the **same game**, because this port has no block entity of its own for anything else to publish
+into.
+
+### Why the in-game leg cannot run at this pin
+
+The port is re-cut at `11cd443`; the Create port is still at the retired `0a875da`. A two-mod build
+mixes both pins and the launcher refuses it. Measured, `crossmod-blocker-0.3.8.log` (`EXIT=10`):
+
+```
+build-game.sh: native-build …/bellsandwhistles-create-mods (bellsandwhistles 0.3.6 + create 0.1.2) against nightly-2026-11-20-0a875da
+Checking 2 mods
+create was left out of this build: create's package was made by an older tool and doesn't say what it
+uses, so it works on the Nov 20 update only. Its author can rebuild it with the current mod tools.
+error: create was left out of this build: …
+build-game.sh: horizon-launcher native-build failed for the bundle 10
+EXIT=10
+```
+
+The pin facts behind it (`crossmod-pin-mismatch.log`):
+
+| port | manifest version | `[native] horizon` | `.horizon/sdk/build` |
+|---|---|---|---|
+| `bellsandwhistles` | 0.3.7 | `11cd4438f…` | `11cd4438f…` |
+| `create` | 0.1.2 | `0a875da91d…` | `0a875da91d…` |
+
+The only previously built two-mod export is
+`~/.cache/horizon-e2e/0a875da/bellsandwhistles-crossmod/`, whose `native-mods.json` says
+`"base":"nightly-2026-11-20-0a875da"` and carries `bellsandwhistles 0.3.6` — it proves nothing about a
+`11cd443` package and cannot be reused for this slice.
+
+### Two escapes that were tried and do not exist
+
+1. **Drive the readout without Create.** `data merge block` *does* write a mod block entity's NBT
+   (proven elsewhere in the campaign: `ports/_shared/evidence/enderstorage/red-bug1-stack-0.2.3.log`
+   answers `{"chat":["Changed the block at 0, 64, 0"],"ok":true}`). It cannot help here: all 36 blocks
+   this port registers copy vanilla templates with **no block entity**
+   (`ladder`, `lever`, `iron_trapdoor`, `carved_pumpkin`, `end_rod`, `iron_block` — measured from
+   `data/bellsandwhistles/horizon/block/*.json`), so there is no compound to merge into and no
+   publisher to create. The neighbour must be Create's block entity.
+2. **Re-pin `create` to `11cd443` myself.** `ports/create/**` is outside this slice's write ownership
+   (only `ports/bellsandwhistles/**` and `ports/_shared/evidence/bellsandwhistles/repin-11cd443/**`),
+   and a re-cut of that port is its own held-version job with its own gates.
+
+So the honest result is a **stop naming the gap**, which `ARCHITECTURE.md` §8 records as a complete
+result rather than a failed slice.
+
+### What was done and reverted
+
+A characterization unit test for this pair was written first and run as the red leg. It **passed**
+(25/25, `red` leg at `…/repin-11cd443/`), which is recorded as a fact and not dressed up as a
+red→green pair: `headlight_reading_at` already ranks by `face_rank`, and north is face index 3 while
+south is 4, so the pure rule answers this pair today. A first-in-input rule would fail the test in the
+south-first input order (verified with a standalone harness: `first-in … match=false`), so the test is
+not vacuous — but with no in-game leg to pair it with, keeping it would put an unproven behaviour
+claim into the crate. **Both added tests were reverted**; `src/runtime.rs` is byte-for-byte the 0.3.7
+file and `cargo test` is back to **23 passed / 0 failed**.
+
+### State of the port after this slice
+
+| item | value |
+|---|---|
+| version | **0.3.7** (unchanged — no version was made) |
+| manifest pin | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |
+| package | `bellsandwhistles.hmod`, **196,430 B**, SHA-256 `290134818cfc13eece46b5e77719d47526039465fafbe8f167499accd7084e37` |
+| unit tests | 23 passed / 0 failed |
+| `check-skills.py --notes ports/bellsandwhistles --strict` | **PASS** |
+| licence | **GPL-3.0** — `LICENSE` and `LICENSE-NOTICE.md` travel inside the package |
+
+### Changelog
+
+> No version. The north-vs-south face pair is `blocked(no-crossmod-game-at-11cd443)`: its only
+> fail-capable form needs a genuine `create:shaft` publisher in the same game, and the Create port is
+> pinned at the retired `0a875da`, which the launcher refuses to mix with this port's `11cd443`.
+> `data merge block` cannot stand in, because none of the 36 carried templates has a block entity.
+> 0.3.7 stays delivered and unchanged.
+
+Skills: superpowers/using-superpowers,brainstorming,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices — 2026-12-09 north-vs-south attempt: the characterization test written first and honestly reported as passing (face-rank already answers it), a standalone harness proving the test is not vacuous against a first-in-input rule, two measured cross-mod build attempts recorded as the blocking evidence, and a clean revert returning the crate to 23 tests.
+
+## Next slice
+
+**Family:** the face-order chain is **exhausted at this pin** — every pair it names needs Create in the
+same game, and the cross-mod build is refused (see the section above). The next genuine family must
+therefore come from a part of the mod that does **not** depend on another port.
+
+**Gap line:** gap 2 (`## Gaps and deviations`) — "**The headlight uses `minecraft:lever`.** Its
+`powered` state and right-click toggle are a template artefact; the light is constant 15."
+
+**Why it fits the tier:** class `content`, tier `logic`. The headlight's lever template already gives
+it a `powered` state and a toggle, but nothing this port ships tests what those states *mean*. Making
+the light follow `powered` (15 when on, 0 when off) is a `logic`-tier behaviour callback
+(`native_use_item_on` / the lever's own toggle) with **no cross-mod dependency and no new block
+entity**, so it can be proven on the single-mod game the launcher already builds at `11cd443`
+(`~/.cache/horizon-e2e/11cd443/bellsandwhistles/`).
+
+**Concrete assertion:** place `bellsandwhistles:headlight[face=wall,facing=north,powered=false]` at
+`301 102 0`; `ctl light 301 102 0 301 102 0` must report block light **0**. Toggle it with
+`ctl interact 301 102 0` and read `ctl block 301 102 0` → `powered=true`, then `ctl light` must report
+**15**. `SELFTEST=headlight-powered` inverts the expectation (light 15 while `powered=false`) and must
+end `FAIL`/`EXIT:1`. The fail-capable red is the current package, whose light is constant 15 in both
+states. **Open question for the orchestrator first:** gap 2 says the constant light is a *template
+artefact*; if upstream 0.4.7's headlight is genuinely always lit, this is `not ported (by design)` and
+the next family should instead be gap 3's custom shapes — say which before dispatch.

@@ -69,6 +69,44 @@ SOCK=${SOCK:-/tmp/opencode/bellsandwhistles-e2e.sock}
 COUNTERFACTUAL=${COUNTERFACTUAL:-0}
 NEGATIVE=${NEGATIVE:-0}
 SELFTEST=${SELFTEST:-0}
+# CROSSMOD=1 — the dependent-side Create gate: read a driven Create shaft's
+# published Speed through this port's own `/bellsandwhistles speed` command.
+# Needs the two-mod game from tools/build-game.sh (this port + create).
+CROSSMOD=${CROSSMOD:-0}
+CONTROL_CROSSMOD=${CONTROL_CROSSMOD:-0}
+# CROSSMOD_STATUS=1 — the 0.3.2 readout: read a driven Create shaft's published
+# NetworkStatus, Stress and Capacity through `/bellsandwhistles status` (the same
+# block-entity data read as the speed gate). Needs the two-mod game.
+CROSSMOD_STATUS=${CROSSMOD_STATUS:-0}
+CONTROL_STATUS=${CONTROL_STATUS:-0}
+# HEADLIGHT_STATUS=1 — the 0.3.3 consumer-side readout: the queried object is
+# this port's own placed headlight, and its six face neighbours are scanned for
+# the Create publication. Needs the two-mod game from tools/build-game.sh.
+HEADLIGHT_STATUS=${HEADLIGHT_STATUS:-0}
+CONTROL_HEADLIGHT_STATUS=${CONTROL_HEADLIGHT_STATUS:-0}
+# HEADLIGHT_SOURCE=1 — the 0.3.4 two-neighbour branch: driven shafts below AND
+# east of this port's placed headlight; the down face must win (`source=301,101,0`).
+# Needs the two-mod game from tools/build-game.sh.
+HEADLIGHT_SOURCE=${HEADLIGHT_SOURCE:-0}
+CONTROL_HEADLIGHT_SOURCE=${CONTROL_HEADLIGHT_SOURCE:-0}
+# HEADLIGHT_FACE_ORDER=1 — the 0.3.5 remainder of the face order: driven shafts
+# WEST (300 102 0) and EAST (302 102 0) of our headlight, no publisher below, so
+# the west face (index 1) must beat the east face (index 2). Needs the two-mod game.
+HEADLIGHT_FACE_ORDER=${HEADLIGHT_FACE_ORDER:-0}
+CONTROL_HEADLIGHT_FACE_ORDER=${CONTROL_HEADLIGHT_FACE_ORDER:-0}
+# NO_WEST_PUBLISH=1 leaves the west shaft undriven while the east shaft publishes:
+# the west-wins assertion MUST fail. This is the 0.3.5 red leg, run before the
+# west-drive glue was added to headlight_face_order_leg.
+NO_WEST_PUBLISH=${NO_WEST_PUBLISH:-0}
+# HEADLIGHT_FACE_ORDER_Z=1 — the 0.3.6 remainder of the face order: driven shafts
+# EAST (302 102 0) and NORTH (301 102 -1) of our headlight, nothing west or below,
+# so the east face (index 2) must beat the north face (index 3). Needs the two-mod game.
+HEADLIGHT_FACE_ORDER_Z=${HEADLIGHT_FACE_ORDER_Z:-0}
+CONTROL_HEADLIGHT_FACE_ORDER_Z=${CONTROL_HEADLIGHT_FACE_ORDER_Z:-0}
+# NO_EAST_PUBLISH=1 leaves the east shaft undriven while the north shaft publishes:
+# the east-wins assertion MUST fail. This is the 0.3.6 red leg, run with only the
+# north publisher present (as 0.3.5 did with only the east publisher).
+NO_EAST_PUBLISH=${NO_EAST_PUBLISH:-0}
 # RECIPES_ONLY=1 stops after the recipe phase: the red/green leg for that family.
 RECIPES_ONLY=${RECIPES_ONLY:-0}
 # The recipe data the check reads (`--data`); a red run points it at the
@@ -78,6 +116,48 @@ DATA=${DATA:-$PORT/data}
 if [ "$SELFTEST" = 1 ]; then
     COUNTERFACTUAL=1
     NEGATIVE=1
+fi
+if [ "$SELFTEST" = create-crossmod ]; then
+    CROSSMOD=1
+fi
+# A crossmod control leg is the same speed scenario on the unmodded game.
+if [ "$CONTROL_CROSSMOD" = 1 ]; then
+    CROSSMOD=1
+fi
+if [ "$SELFTEST" = create-status ]; then
+    CROSSMOD_STATUS=1
+fi
+# A status control leg is the same status scenario on the unmodded game.
+if [ "$CONTROL_STATUS" = 1 ]; then
+    CROSSMOD_STATUS=1
+fi
+if [ "$SELFTEST" = headlight-status ]; then
+    HEADLIGHT_STATUS=1
+fi
+# A headlight-status control leg is the same scenario on the unmodded game.
+if [ "$CONTROL_HEADLIGHT_STATUS" = 1 ]; then
+    HEADLIGHT_STATUS=1
+fi
+if [ "$SELFTEST" = headlight-source ]; then
+    HEADLIGHT_SOURCE=1
+fi
+# A headlight-source control leg is the same two-shaft scenario on the unmodded game.
+if [ "$CONTROL_HEADLIGHT_SOURCE" = 1 ]; then
+    HEADLIGHT_SOURCE=1
+fi
+if [ "$SELFTEST" = headlight-face-order ]; then
+    HEADLIGHT_FACE_ORDER=1
+fi
+# A face-order control leg is the same west/east scenario on the unmodded game.
+if [ "$CONTROL_HEADLIGHT_FACE_ORDER" = 1 ]; then
+    HEADLIGHT_FACE_ORDER=1
+fi
+if [ "$SELFTEST" = headlight-face-order-z ]; then
+    HEADLIGHT_FACE_ORDER_Z=1
+fi
+# A face-order-z control leg is the same east/north scenario on the unmodded game.
+if [ "$CONTROL_HEADLIGHT_FACE_ORDER_Z" = 1 ]; then
+    HEADLIGHT_FACE_ORDER_Z=1
 fi
 
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL (build it against the same SDK pin as GAME)" >&2; exit 1; }
@@ -96,6 +176,29 @@ rm -f "$SOCK"
 cd "$SCRATCH"
 
 ctl() { "$CTL" --socket "$SOCK" "$@"; }
+# A chat reply is read only from events after the command was sent, so a stale
+# message from an earlier probe cannot satisfy an assertion (the same reader the
+# Create port's e2e uses for its own parsed readouts).
+SEQ_FILE=$SCRATCH/chat.seq
+: > "$SEQ_FILE"
+chat_seq() { local n; n=$(cat "$SEQ_FILE" 2>/dev/null || true); printf '%s' "${n:-0}"; }
+
+ask() { # ask NEEDLE COMMAND... -> parsed chat after a `/`-less command
+    local needle=$1; shift
+    local before got attempt last
+    before=$(chat_seq)
+    ctl chat "/$*" >/dev/null 2>&1 || true
+    got=""
+    for attempt in $(seq 1 20); do
+        ctl wait 3 >/dev/null 2>&1 || true
+        got=$(ctl events --since "$before" 2>/dev/null || true)
+        case "$got" in *"$needle"*) break ;; esac
+    done
+    last=$(jq -r '.last // 0' <<<"$got")
+    printf '%s' "$last" > "$SEQ_FILE"
+    jq -r '[.events[]? | select(.event == "chat") | .text] | join(" / ")' <<<"$got"
+}
+
 fail() { echo "FAIL: $*" >&2; exit 1; }
 say() { echo "+ $*"; }
 count_item() { ctl inventory | jq -r --arg i "$1" '.counts[$i] // 0'; }
@@ -127,6 +230,600 @@ launch() { # launch WORLD [GAME]
         --game-dir "$SCRATCH/game" --resources "$RES"
     ctl wait-ready 180
 }
+
+# --------------------------------------------------- dependent-side Create gate
+# Read a DRIVEN create:shaft[axis=x]'s published Speed through THIS port's own
+# parsed ctl readout. The Create port is in the same game but no Rust symbol is
+# shared: the value crosses from its block entity's saved NBT into our command.
+crossmod_leg() {
+    local X0=300 Y=101 TX=$((300 + 1)) reply expect
+
+    if [ "$CONTROL_CROSSMOD" = 1 ]; then
+        say "crossmod control: the unmodded game has no readout command"
+        launch BellsCrossControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_CROSSMOD" "bellsandwhistles speed $TX $Y 0")
+        echo "control reply: $reply"
+        echo "FAIL: crossmod control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "crossmod: drive a Create shaft and read its published Speed from this port's command"
+    launch BellsCross
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # The shaft at TX is driven by a creative motor at X0; a Bells & Whistles
+    # block is placed beside it, as an add-on's machine would be.
+    ctl command "execute in minecraft:the_end run setblock $X0 $Y 0 create:creative_motor[facing=east]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $TX $Y 0 create:shaft[axis=x]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $TX $((Y + 1)) 0 bellsandwhistles:metro_casing" >/dev/null
+    ctl wait 25 >/dev/null
+    echo "driven-rig: motor=$(ctl block $X0 $Y 0 | jq -r '.block // "?"') shaft=$(ctl block $TX $Y 0 | jq -r '.block // "?"') neighbour=$(ctl block $TX $((Y + 1)) 0 | jq -r '.block // "?"')"
+
+    # Create publishes the solved values into every kinetics node's saved NBT
+    # when its own network readout runs (mechanism 2 — world state, no Rust link).
+    # Drive that publish first; our port then reads the neighbour's saved data.
+    published=$(ask "CREATE_NETWORK published" "create network $TX $Y 0")
+    echo "create publish reply: $published"
+    case "$published" in
+        *"CREATE_NETWORK published x=$TX y=$Y z=0 speed=16"*) echo "Create published speed=16 into the shaft's saved NBT" ;;
+        *) fail "Create did not publish speed=16 into the driven shaft: '$published'" ;;
+    esac
+
+    expect="BELLS_CROSSMOD x=$TX y=$Y z=0 speed=16"
+    if [ "$SELFTEST" = create-crossmod ]; then
+        # The false claim: the driven neighbour is unpowered. It must not hold.
+        expect="BELLS_CROSSMOD x=$TX y=$Y z=0 speed=0"
+    fi
+    reply=$(ask "BELLS_CROSSMOD" "bellsandwhistles speed $TX $Y 0")
+    echo "driven reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = create-crossmod ]; then
+                echo "FAIL: SELFTEST create-crossmod: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: this port's readout parsed the driven neighbour's published speed=16" ;;
+        *) fail "driven readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: the same shaft type, unpowered, publishes 0.
+    ctl command "execute in minecraft:the_end run setblock 305 $Y 0 create:shaft[axis=x]" >/dev/null
+    ctl wait 20 >/dev/null
+    published=$(ask "CREATE_NETWORK" "create network 305 $Y 0")
+    echo "create unpowered publish reply: $published"
+    reply=$(ask "BELLS_CROSSMOD" "bellsandwhistles speed 305 $Y 0")
+    echo "unpowered reply: $reply"
+    case "$reply" in
+        *"BELLS_CROSSMOD x=305 y=$Y z=0 speed=0"*)
+            echo "PASS: an unpowered neighbour reads speed=0 (the driven value was not vacuous)" ;;
+        *) fail "unpowered readout: expected speed=0, got '$reply'" ;;
+    esac
+
+    # A neighbour with no block entity is refused, not silently reported as 0.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_CROSSMOD" "bellsandwhistles speed 306 $Y 0")
+    echo "non-BE reply: $reply"
+    case "$reply" in
+        *"BELLS_CROSSMOD refused: no block entity"*) echo "PASS: a non-block-entity neighbour is refused" ;;
+        *) fail "non-BE neighbour: expected a refusal, got '$reply'" ;;
+    esac
+
+    echo "PASS: crossmod gate closed — a second port read a driven Create shaft's published speed=16 from its own parsed ctl readout, with an unpowered speed=0 differential"
+    exit 0
+}
+
+if [ "$CROSSMOD" = 1 ]; then crossmod_leg; fi
+
+# ------------------------------------- 0.3.2 status / stress / capacity readout
+# The three remaining published fields, read from the SAME driven Create block
+# entity's saved NBT through this port's own parsed ctl readout. The motor ->
+# shaft -> press rig is Create's own network that publishes stress=8; the
+# unpowered shaft at 305 is the differential and a plain block at 306 is refused.
+status_leg() {
+    local X0=300 Y=101 TX=$((300 + 1)) PX=$((300 + 2)) reply published expect
+
+    if [ "$CONTROL_STATUS" = 1 ]; then
+        say "status control: the unmodded game has no status readout command"
+        launch BellsStatusControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_CROSSMOD_STATUS" "bellsandwhistles status $TX $Y 0")
+        echo "control reply: $reply"
+        echo "FAIL: status control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "status: drive a Create shaft with a press and read its published status/stress/capacity"
+    launch BellsStatus
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    ctl command "execute in minecraft:the_end run setblock $X0 $Y 0 create:creative_motor[facing=east]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $TX $Y 0 create:shaft[axis=x]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $PX $Y 0 create:mechanical_press[facing=west]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $TX $((Y + 1)) 0 bellsandwhistles:metro_casing" >/dev/null
+    ctl wait 25 >/dev/null
+    echo "driven-rig: motor=$(ctl block $X0 $Y 0 | jq -r '.block // "?"') shaft=$(ctl block $TX $Y 0 | jq -r '.block // "?"') press=$(ctl block $PX $Y 0 | jq -r '.block // "?"') neighbour=$(ctl block $TX $((Y + 1)) 0 | jq -r '.block // "?"')"
+
+    published=$(ask "CREATE_NETWORK published" "create network $TX $Y 0")
+    echo "create publish reply: $published"
+    case "$published" in
+        *"CREATE_NETWORK published x=$TX y=$Y z=0 speed=16 stress=8 capacity=16384 status=Running"*)
+            echo "Create published status=Running stress=8 capacity=16384 into the shaft's saved NBT" ;;
+        *) fail "Create did not publish stress=8 into the driven shaft: '$published'" ;;
+    esac
+
+    expect="BELLS_CROSSMOD_STATUS x=$TX y=$Y z=0 status=Running stress=8"
+    if [ "$SELFTEST" = create-status ]; then
+        # The false claim: the driven neighbour is idle and unstressed. It must not hold.
+        expect="BELLS_CROSSMOD_STATUS x=$TX y=$Y z=0 status=Idle stress=0"
+    fi
+    reply=$(ask "BELLS_CROSSMOD_STATUS" "bellsandwhistles status $TX $Y 0")
+    echo "driven status reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = create-status ]; then
+                echo "FAIL: SELFTEST create-status: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: this port's status readout parsed the driven neighbour's status=Running stress=8" ;;
+        *) fail "driven status readout: expected '$expect', got '$reply'" ;;
+    esac
+    # Capacity is the third published field; assert it from the same reply.
+    case "$reply" in
+        *"capacity=16384"*) echo "PASS: the same readout parsed capacity=16384" ;;
+        *) fail "driven status readout: expected capacity=16384, got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: the same shaft type, unpowered, publishes Idle/0.
+    ctl command "execute in minecraft:the_end run setblock 305 $Y 0 create:shaft[axis=x]" >/dev/null
+    ctl wait 20 >/dev/null
+    published=$(ask "CREATE_NETWORK" "create network 305 $Y 0")
+    echo "create unpowered publish reply: $published"
+    reply=$(ask "BELLS_CROSSMOD_STATUS" "bellsandwhistles status 305 $Y 0")
+    echo "unpowered status reply: $reply"
+    case "$reply" in
+        *"BELLS_CROSSMOD_STATUS x=305 y=$Y z=0 status=Idle stress=0 capacity=0"*)
+            echo "PASS: an unpowered neighbour reads status=Idle stress=0 capacity=0 (the driven value was not vacuous)" ;;
+        *) fail "unpowered status readout: expected status=Idle stress=0 capacity=0, got '$reply'" ;;
+    esac
+
+    # A neighbour with no block entity is refused, not silently reported as idle.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_CROSSMOD_STATUS" "bellsandwhistles status 306 $Y 0")
+    echo "non-BE status reply: $reply"
+    case "$reply" in
+        *"BELLS_CROSSMOD_STATUS refused: no block entity"*) echo "PASS: a non-block-entity neighbour is refused" ;;
+        *) fail "non-BE neighbour: expected a refusal, got '$reply'" ;;
+    esac
+
+    echo "PASS: crossmod status gate closed — a second port read a driven Create shaft's published status=Running stress=8 capacity=16384 from its own parsed ctl readout, with an Idle/0 differential"
+    exit 0
+}
+
+if [ "$CROSSMOD_STATUS" = 1 ]; then status_leg; fi
+
+# ------------------------------------- 0.3.3 consumer-side headlight readout
+# The queried object is now OUR block: a placed bellsandwhistles:headlight at
+# 301 102 0 above the driven shaft. The command confirms the block at that
+# position and walks its six face neighbours for Create's publication. The
+# same headlight above plain stone is the differential and SELFTEST inverts one
+# value, so the assert can fail.
+headlight_status_leg() {
+    local TX=301 Y=101 HY=102 reply published expect placed
+
+    if [ "$CONTROL_HEADLIGHT_STATUS" = 1 ]; then
+        say "headlight-status control: the unmodded game has no readout command"
+        launch BellsHeadlightControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $TX $HY 0")
+        echo "control reply: $reply"
+        echo "FAIL: headlight-status control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "headlight-status: place our own headlight above a driven shaft and scan its faces"
+    launch BellsHeadlightStatus
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # motor -> shaft -> press, with the headlight as the consumer block above
+    # the shaft. The headlight is OUR block, not a Create block.
+    ctl command "execute in minecraft:the_end run setblock 300 $Y 0 create:creative_motor[facing=east]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $TX $Y 0 create:shaft[axis=x]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 302 $Y 0 create:mechanical_press[facing=west]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $TX $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 25 >/dev/null
+    placed=$(block_state "$TX" "$HY" 0)
+    echo "driven-rig: motor=$(ctl block 300 $Y 0 | jq -r '.block // "?"') shaft=$(ctl block $TX $Y 0 | jq -r '.block // "?"') press=$(ctl block 302 $Y 0 | jq -r '.block // "?"') headlight=$placed"
+    [ "$placed" = "bellsandwhistles:headlight" ] || fail "the queried headlight did not place: '$placed'"
+
+    published=$(ask "CREATE_NETWORK published" "create network $TX $Y 0")
+    echo "create publish reply: $published"
+    case "$published" in
+        *"CREATE_NETWORK published x=$TX y=$Y z=0 speed=16 stress=8 capacity=16384 status=Running"*)
+            echo "Create published status=Running stress=8 into the shaft's saved NBT" ;;
+        *) fail "Create did not publish stress=8 into the driven shaft: '$published'" ;;
+    esac
+
+    expect="BELLS_HEADLIGHT_STATUS x=$TX y=$HY z=0 source=$TX,$Y,0 status=Running stress=8"
+    if [ "$SELFTEST" = headlight-status ]; then
+        # The false claim: the headlight reports its neighbour as idle. It must not hold.
+        expect="BELLS_HEADLIGHT_STATUS x=$TX y=$HY z=0 source=$TX,$Y,0 status=Idle stress=0"
+    fi
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $TX $HY 0")
+    echo "driven headlight reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = headlight-status ]; then
+                echo "FAIL: SELFTEST headlight-status: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: this port's headlight parsed its face neighbour's status=Running stress=8" ;;
+        *) fail "driven headlight readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: the same headlight above plain stone has
+    # no publishing neighbour, so source=none and Idle/0.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 306 $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 306 $HY 0")
+    echo "plain-stone headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS x=306 y=$HY z=0 source=none status=Idle stress=0"*)
+            echo "PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)" ;;
+        *) fail "plain-stone headlight: expected source=none status=Idle stress=0, got '$reply'" ;;
+    esac
+
+    # A position with no headlight of ours is refused, not silently reported.
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 307 $HY 0")
+    echo "no-headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS refused: no bellsandwhistles:headlight"*) echo "PASS: a position without this port's headlight is refused" ;;
+        *) fail "no-headlight position: expected a refusal, got '$reply'" ;;
+    esac
+
+    echo "PASS: consumer-side headlight gate closed — this port's placed headlight reported its driven Create face neighbour (source=$TX,$Y,0 status=Running stress=8) with a plain-stone Idle/0 differential"
+    exit 0
+}
+
+if [ "$HEADLIGHT_STATUS" = 1 ]; then headlight_status_leg; fi
+
+# ------------------------------------- 0.3.4 two publishing headlight neighbours
+# 0.3.3 proved one driven neighbour vs none. Here TWO face neighbours of this
+# port's placed headlight publish: a driven shaft BELOW (301 101 0) and another
+# EAST (302 102 0). The face-ranked selection must report DOWN first; the
+# plain-stone differential and SELFTEST invert the source so the assertion can fail.
+headlight_source_leg() {
+    local X=301 Y=101 HY=102 reply published east expect placed
+
+    if [ "$CONTROL_HEADLIGHT_SOURCE" = 1 ]; then
+        say "headlight-source control: the unmodded game has no readout command"
+        launch BellsHeadlightSourceControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+        echo "control reply: $reply"
+        echo "FAIL: headlight-source control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "headlight-source: two driven shafts below and east of our headlight; down must win"
+    launch BellsHeadlightSource
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # Network A (down): motor -> shaft -> press, stress 8, at y=101.
+    ctl command "execute in minecraft:the_end run setblock 300 $Y 0 create:creative_motor[facing=east]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $X $Y 0 create:shaft[axis=x]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 302 $Y 0 create:mechanical_press[facing=west]" >/dev/null
+    # Network B (east): its own motor drives a shaft EAST of the headlight.
+    ctl command "execute in minecraft:the_end run setblock 303 $HY 0 create:creative_motor[facing=west]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 302 $HY 0 create:shaft[axis=x]" >/dev/null
+    # The queried object is OUR block at 301 102 0, not a Create block.
+    ctl command "execute in minecraft:the_end run setblock $X $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 25 >/dev/null
+    placed=$(block_state "$X" "$HY" 0)
+    echo "two-shaft rig: down=$(ctl block $X $Y 0 | jq -r '.block // "?"') east=$(ctl block 302 $HY 0 | jq -r '.block // "?"') headlight=$placed"
+    [ "$placed" = "bellsandwhistles:headlight" ] || fail "the queried headlight did not place: '$placed'"
+
+    # Create publishes each network's solved values into its shaft's saved NBT.
+    published=$(ask "CREATE_NETWORK published" "create network $X $Y 0")
+    echo "down publish reply: $published"
+    case "$published" in
+        *"CREATE_NETWORK published x=$X y=$Y z=0 speed=16 stress=8 capacity=16384 status=Running"*)
+            echo "Create published status=Running stress=8 into the DOWN shaft's saved NBT" ;;
+        *) fail "the down shaft did not publish stress=8: '$published'" ;;
+    esac
+    east=$(ask "CREATE_NETWORK published" "create network 302 $HY 0")
+    echo "east publish reply: $east"
+    case "$east" in
+        *"CREATE_NETWORK published x=302 y=$HY z=0"*)
+            echo "Create published into the EAST shaft too (two publishing face neighbours)" ;;
+        *) fail "the east shaft did not publish: '$east'" ;;
+    esac
+
+    expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=$X,$Y,0 status=Running stress=8"
+    if [ "$SELFTEST" = headlight-source ]; then
+        # The false claim: the headlight reports the EAST neighbour. It must not hold.
+        expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=302,$HY,0 status=Running stress=8"
+    fi
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+    echo "two-neighbour headlight reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = headlight-source ]; then
+                echo "FAIL: SELFTEST headlight-source: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: with two publishing face neighbours the headlight reports the down shaft (source=$X,$Y,0 status=Running stress=8)" ;;
+        *) fail "two-neighbour headlight readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: plain stone has no publishing neighbour.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 306 $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 306 $HY 0")
+    echo "plain-stone headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS x=306 y=$HY z=0 source=none status=Idle stress=0"*)
+            echo "PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)" ;;
+        *) fail "plain-stone headlight: expected source=none status=Idle stress=0, got '$reply'" ;;
+    esac
+
+    echo "PASS: two-neighbour headlight gate closed — down wins over east (source=$X,$Y,0 status=Running stress=8) with a plain-stone Idle/0 differential"
+    exit 0
+}
+
+if [ "$HEADLIGHT_SOURCE" = 1 ]; then headlight_source_leg; fi
+
+# ------------------------------------- 0.3.5 west vs east, no publisher below
+# 0.3.3 proved one driven neighbour vs none, 0.3.4 proved down vs east. Here the
+# two publishers are WEST (300 102 0) and EAST (302 102 0) at the headlight's own
+# y, with plain stone below (301 101 0). The face order ranks west (1) before
+# east (2), so the parsed readout must name the west shaft. Both shafts are
+# genuine publishers, so the choice is not vacuous; the plain-stone headlight
+# and the SELFTEST inversion make the assertion fail-capable.
+headlight_face_order_leg() {
+    local X=301 Y=101 HY=102 reply west east expect placed
+
+    if [ "$CONTROL_HEADLIGHT_FACE_ORDER" = 1 ]; then
+        say "headlight-face-order control: the unmodded game has no readout command"
+        launch BellsFaceOrderControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+        echo "control reply: $reply"
+        echo "FAIL: headlight-face-order control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "headlight-face-order: west and east both publish at our headlight's y; west must win"
+    launch BellsFaceOrder
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # No publisher below: plain stone at 301 101 0 (the down face).
+    ctl command "execute in minecraft:the_end run setblock $X $Y 0 minecraft:stone" >/dev/null
+    # Two Create networks running along z, so neither press lands on the headlight:
+    # west shaft at 300 102 0 and east shaft at 302 102 0, each [axis=z].
+    if [ "$NO_WEST_PUBLISH" != 1 ]; then
+        ctl command "execute in minecraft:the_end run setblock 300 $HY 0 create:shaft[axis=z]" >/dev/null
+        ctl command "execute in minecraft:the_end run setblock 300 $HY -1 create:creative_motor[facing=south]" >/dev/null
+        ctl command "execute in minecraft:the_end run setblock 300 $HY 1 create:mechanical_press[facing=north]" >/dev/null
+    fi
+    ctl command "execute in minecraft:the_end run setblock 302 $HY 0 create:shaft[axis=z]" >/dev/null
+    # Drive the networks along z: a motor at z=-1 facing south and a press at
+    # z=+1 facing north, so neither machine lands on the headlight at 301 102 0.
+    ctl command "execute in minecraft:the_end run setblock 302 $HY -1 create:creative_motor[facing=south]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 302 $HY 1 create:mechanical_press[facing=north]" >/dev/null
+    # The queried object is OUR block at 301 102 0, not a Create block.
+    ctl command "execute in minecraft:the_end run setblock $X $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 25 >/dev/null
+    placed=$(block_state "$X" "$HY" 0)
+    echo "face-order rig: below=$(ctl block $X $Y 0 | jq -r '.block // "?"') west=$(ctl block 300 $HY 0 | jq -r '.block // "?"') east=$(ctl block 302 $HY 0 | jq -r '.block // "?"') headlight=$placed"
+    [ "$placed" = "bellsandwhistles:headlight" ] || fail "the queried headlight did not place: '$placed'"
+
+    # Create publishes each solved network into its shaft's saved NBT. The east
+    # network is asserted first so a west-win is not vacuous. (NO_WEST_PUBLISH=1
+    # is the red setup: the west network has no motor/press at all.)
+    east=$(ask "CREATE_NETWORK published" "create network 302 $HY 0")
+    echo "east publish reply: $east"
+    case "$east" in
+        *"CREATE_NETWORK published x=302 y=$HY z=0 speed=16 stress=8 capacity=16384 status=Running"*)
+            echo "Create published status=Running stress=8 into the EAST shaft's saved NBT" ;;
+        *) fail "the east shaft did not publish stress=8: '$east'" ;;
+    esac
+    west=$(ask "CREATE_NETWORK" "create network 300 $HY 0")
+    echo "west publish reply: $west"
+
+    expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=300,$HY,0 status=Running stress=8"
+    if [ "$SELFTEST" = headlight-face-order ]; then
+        # The false claim: the headlight reports the EAST neighbour. It must not hold.
+        expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=302,$HY,0 status=Running stress=8"
+    fi
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+    echo "face-order headlight reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = headlight-face-order ]; then
+                echo "FAIL: SELFTEST headlight-face-order: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: with west and east publishing at its own y, the headlight reports the west shaft (source=300,$HY,0 status=Running stress=8)" ;;
+        *) fail "face-order headlight readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: plain stone has no publishing neighbour.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 306 $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 306 $HY 0")
+    echo "plain-stone headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS x=306 y=$HY z=0 source=none status=Idle stress=0"*)
+            echo "PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)" ;;
+        *) fail "plain-stone headlight: expected source=none status=Idle stress=0, got '$reply'" ;;
+    esac
+
+    echo "PASS: face-order gate closed — west wins over east (source=300,$HY,0 status=Running stress=8) with plain stone below and a plain-stone Idle/0 differential"
+    exit 0
+}
+
+if [ "$HEADLIGHT_FACE_ORDER" = 1 ]; then headlight_face_order_leg; fi
+
+# ------------------------------------- 0.3.6 east vs north, no west or down publisher
+# 0.3.4 proved down (0) beats east (2), 0.3.5 proved west (1) beats east (2). Here
+# the two publishers are EAST (302 102 0) and NORTH (301 102 -1) at the headlight's
+# own y, with plain stone below (301 101 0) and nothing west (300 102 0). The face
+# order ranks east (2) before north (3), so the parsed readout must name the east
+# shaft. Both shafts are genuine publishers, so the choice is not vacuous; the
+# plain-stone headlight, the red setup with only the north publisher and the
+# SELFTEST inversion make the assertion fail-capable.
+headlight_face_order_z_leg() {
+    local X=301 Y=101 HY=102 reply north east expect placed
+
+    if [ "$CONTROL_HEADLIGHT_FACE_ORDER_Z" = 1 ]; then
+        say "headlight-face-order-z control: the unmodded game has no readout command"
+        launch BellsFaceOrderZControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+        echo "control reply: $reply"
+        echo "FAIL: headlight-face-order-z control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "headlight-face-order-z: east and north both publish at our headlight's y; east must win"
+    launch BellsFaceOrderZ
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # No publisher below or west: plain stone at 301 101 0, air at 300 102 0.
+    ctl command "execute in minecraft:the_end run setblock $X $Y 0 minecraft:stone" >/dev/null
+    # North shaft 301 102 -1 along z: a motor at z=-2 and no press, so it
+    # publishes Running/stress=0 (the same motor+shaft shape as 0.3.4's east
+    # network). Its motor sits at 301 102 -2, not on the east network's z=-1.
+    ctl command "execute in minecraft:the_end run setblock $X $HY -1 create:shaft[axis=z]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $X $HY -2 create:creative_motor[facing=south]" >/dev/null
+    # East shaft 302 102 0 along z, its own motor and press: stress=8.
+    # NO_EAST_PUBLISH=1 is the red setup: no east network at all, so only the
+    # north shaft publishes and the east-source assertion must fail.
+    if [ "$NO_EAST_PUBLISH" != 1 ]; then
+        ctl command "execute in minecraft:the_end run setblock 302 $HY 0 create:shaft[axis=z]" >/dev/null
+        ctl command "execute in minecraft:the_end run setblock 302 $HY -1 create:creative_motor[facing=south]" >/dev/null
+        ctl command "execute in minecraft:the_end run setblock 302 $HY 1 create:mechanical_press[facing=north]" >/dev/null
+    fi
+    # The queried object is OUR block at 301 102 0, not a Create block.
+    ctl command "execute in minecraft:the_end run setblock $X $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 25 >/dev/null
+    placed=$(block_state "$X" "$HY" 0)
+    echo "face-order-z rig: below=$(ctl block $X $Y 0 | jq -r '.block // "?"') west=$(ctl block 300 $HY 0 | jq -r '.block // "?"') north=$(ctl block $X $HY -1 | jq -r '.block // "?"') east=$(ctl block 302 $HY 0 | jq -r '.block // "?"') headlight=$placed"
+    [ "$placed" = "bellsandwhistles:headlight" ] || fail "the queried headlight did not place: '$placed'"
+
+    # The north network is asserted first so an east-win is not vacuous: a
+    # genuine second publisher exists (and is the only one in the red setup).
+    north=$(ask "CREATE_NETWORK published" "create network $X $HY -1")
+    echo "north publish reply: $north"
+    case "$north" in
+        *"CREATE_NETWORK published x=$X y=$HY z=-1"*)
+            echo "Create published status=Running into the NORTH shaft's saved NBT" ;;
+        *) fail "the north shaft did not publish: '$north'" ;;
+    esac
+    east=$(ask "CREATE_NETWORK published" "create network 302 $HY 0")
+    echo "east publish reply: $east"
+    if [ "$NO_EAST_PUBLISH" != 1 ]; then
+        case "$east" in
+            *"CREATE_NETWORK published x=302 y=$HY z=0 speed=16 stress=8 capacity=16384 status=Running"*)
+                echo "Create published status=Running stress=8 into the EAST shaft's saved NBT" ;;
+            *) fail "the east shaft did not publish stress=8: '$east'" ;;
+        esac
+    fi
+
+    expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=302,$HY,0 status=Running stress=8"
+    if [ "$SELFTEST" = headlight-face-order-z ]; then
+        # The false claim: the headlight reports the NORTH neighbour. It must not hold.
+        expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=$X,$HY,-1 status=Running stress=8"
+    fi
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+    echo "face-order-z headlight reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = headlight-face-order-z ]; then
+                echo "FAIL: SELFTEST headlight-face-order-z: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: with east and north publishing at its own y, the headlight reports the east shaft (source=302,$HY,0 status=Running stress=8)" ;;
+        *) fail "face-order-z headlight readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: plain stone has no publishing neighbour.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 306 $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 306 $HY 0")
+    echo "plain-stone headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS x=306 y=$HY z=0 source=none status=Idle stress=0"*)
+            echo "PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)" ;;
+        *) fail "plain-stone headlight: expected source=none status=Idle stress=0, got '$reply'" ;;
+    esac
+
+    echo "PASS: face-order-z gate closed — east wins over north (source=302,$HY,0 status=Running stress=8) with no west/down publisher and a plain-stone Idle/0 differential"
+    exit 0
+}
+
+if [ "$HEADLIGHT_FACE_ORDER_Z" = 1 ]; then headlight_face_order_z_leg; fi
 
 # The differential leg: a game built WITHOUT this package knows neither the blocks nor their
 # items, so the same `give` the scenario relies on finds nothing. If the id resolved there, the

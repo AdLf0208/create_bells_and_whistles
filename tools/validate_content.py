@@ -19,11 +19,18 @@ from __future__ import annotations
 
 import collections
 import json
+import os
 import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-RES = pathlib.Path("/home/adlf/Desktop/horizon/.local/horizon-client/26.3")
+# The launcher-prepared root is the authority for 26.3 assets; the old
+# /home/adlf/Desktop/horizon copy is kept only as a fallback.
+RES = pathlib.Path(
+    os.environ.get(
+        "HORIZON_RES", "/home/adlf/Desktop/horizon/.local/horizon-client/26.3"
+    )
+)
 NS = "bellsandwhistles"
 
 facts = json.loads((RES / "facts.json").read_text())

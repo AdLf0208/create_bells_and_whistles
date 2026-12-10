@@ -8,7 +8,7 @@
 #
 # Cargo's name and version are not the mod's identity: horizon-mod.toml is.
 name = "horizon-bellsandwhistles"
-version = "0.3.0"
+version = "0.3.7"
 edition = "2024"
 license = "GPL-3.0"
 description = "Bells & Whistles' decorative station, metro and train blocks for Horizon"
