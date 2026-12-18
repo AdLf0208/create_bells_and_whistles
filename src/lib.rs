@@ -8,10 +8,11 @@
 //!
 //! `runtime` is the port's pure catalogue and, since 0.3.1/0.3.2/0.3.3, the pure `published_speed`,
 //! `published_status`, `published_measure` and `headlight_reading_at` mappings for the cross-mod gate;
-//! it has no `mod_api` types, so `cargo test` alone proves it. `support` is the thin game-side glue
-//! that reads a neighbouring Create block entity's saved NBT through the SDK's block-entity data
-//! API, and since 0.3.3 walks the six faces of one of this port's own placed headlights — no Rust
-//! symbol from another port is named.
+//! since 0.3.14 also the `upstream_map_colour` table and its `map_colour_matches` verdict. It has no
+//! `mod_api` types, so `cargo test` alone proves it. `support` is the thin game-side glue that reads a
+//! neighbouring Create block entity's saved NBT through the SDK's block-entity data API, walks the
+//! six faces of one of this port's own placed headlights, and reads a placed block's resolved
+//! `MapColor` through the block-state host API — no Rust symbol from another port is named.
 pub mod runtime;
 mod support;
 

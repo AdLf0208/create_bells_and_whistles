@@ -36,6 +36,29 @@ TEMPLATES = {
         "template": "minecraft:ladder",
         "properties": {
             "hardness": 0.4,
+            "map_color": 0,
+            "explosion_resistance": 0.4,
+            "sounds": "minecraft:iron_block",
+            "requires_tool": False,
+        },
+    },
+    # Bogie/door steps share the ladder template but declare their own
+    # upstream shapes (0.3.9); grab rails keep LADDER (no upstream shape).
+    "bogie": {
+        "template": "minecraft:ladder",
+        "properties": {
+            "hardness": 0.4,
+            "map_color": 0,
+            "explosion_resistance": 0.4,
+            "sounds": "minecraft:iron_block",
+            "requires_tool": False,
+        },
+    },
+    "doorstep": {
+        "template": "minecraft:ladder",
+        "properties": {
+            "hardness": 0.4,
+            "map_color": 0,
             "explosion_resistance": 0.4,
             "sounds": "minecraft:iron_block",
             "requires_tool": False,
@@ -45,6 +68,7 @@ TEMPLATES = {
         "template": "minecraft:iron_trapdoor",
         "properties": {
             "hardness": 1.5,
+            "map_color": 11,
             "explosion_resistance": 6.0,
             "sounds": "minecraft:glass",
             "requires_tool": True,
@@ -54,6 +78,7 @@ TEMPLATES = {
         "template": "minecraft:iron_trapdoor",
         "properties": {
             "hardness": 2.0,
+            "map_color": 11,
             "explosion_resistance": 6.0,
             "sounds": "minecraft:iron_block",
             "requires_tool": True,
@@ -63,10 +88,16 @@ TEMPLATES = {
         "template": "minecraft:lever",
         "properties": {
             "hardness": 3.5,
+            "map_color": 6,
             "explosion_resistance": 3.5,
             "sounds": "minecraft:lantern",
             "light": 15,
             "requires_tool": False,
+        },
+        "state_light": {
+            "properties": ["powered"],
+            "values": {"true": 15},
+            "default": 0,
         },
         "default_state": {"face": "wall", "facing": "north"},
     },
@@ -74,6 +105,7 @@ TEMPLATES = {
         "template": "minecraft:carved_pumpkin",
         "properties": {
             "hardness": 2.0,
+            "map_color": 11,
             "explosion_resistance": 6.0,
             "sounds": "minecraft:stone",
             "requires_tool": True,
@@ -83,6 +115,7 @@ TEMPLATES = {
         "template": "minecraft:carved_pumpkin",
         "properties": {
             "hardness": 5.0,
+            "map_color": 6,
             "explosion_resistance": 6.0,
             "sounds": "minecraft:iron_block",
             "requires_tool": True,
@@ -92,8 +125,12 @@ TEMPLATES = {
         "template": "minecraft:end_rod",
         "properties": {
             "hardness": 2.0,
+            "map_color": 11,
             "explosion_resistance": 6.0,
             "sounds": "minecraft:iron_block",
+            # Upstream panels copy mossy cobblestone (no emission); without
+            # this the end_rod template's light 14 leaks in (0.3.10).
+            "light": 0,
             "requires_tool": True,
         },
         "default_state": {"facing": "up"},
@@ -102,6 +139,7 @@ TEMPLATES = {
         "template": "minecraft:iron_block",
         "properties": {
             "hardness": 2.0,
+            "map_color": 11,
             "explosion_resistance": 6.0,
             "sounds": "minecraft:iron_block",
             "requires_tool": True,
@@ -116,6 +154,66 @@ PLATFORM_NORTH = [
     [0.0, 0.0, 0.5, 1.0, 1.0, 1.0],
     [0.0, 0.3125, 0.25, 1.0, 1.0, 0.5],
 ]
+
+# Upstream custom shapes (0.3.9, gap 3), north-facing boxes in block units,
+# rotated with the same mapping the platform uses (east=1, south=2, west=3
+# quarter turns). Sources: MetalBogieStepsBlock / MetalStepBlock /
+# PilotBlock / HeadlightBlock at v0.4.7. Grab rails declare none:
+# MetalGrabRailsBlock has no getShape, so the ladder template shape stands.
+BOGIE_NORTH = [
+    [0.125, -0.5625, 0.875, 0.875, 1.0, 1.0],
+    [0.0625, -0.1875, 0.75, 0.9375, -0.125, 1.0],
+    [0.1875, -0.5625, 0.75, 0.8125, -0.5, 1.0],
+]
+DOORSTEP_NORTH = [[0.0625, -0.03125, 0.75, 0.9375, 0.03125, 1.0]]
+PILOT_NORTH = [
+    [0.015625, -0.6875, 0.1875, 1.015625, 0.3125, 1.1875],
+    [1.015625, -0.6875, 0.625, 1.390625, 0.3125, 1.1875],
+    [-0.359375, -0.6875, 0.625, 0.015625, 0.3125, 1.1875],
+    [0.015625, 0.3125, 0.4375, 1.015625, 0.875, 1.1875],
+    [-0.359375, -0.75, 0.5625, 1.390625, -0.6875, 1.25],
+    [-0.421875, -0.75, 0.6875, 1.453125, -0.6875, 1.25],
+    [0.078125, -0.75, 0.125, 0.953125, -0.6875, 0.5625],
+    [-0.046875, -0.75, 0.25, 1.078125, -0.6875, 0.5625],
+]
+HEADLIGHT_FLOOR = [
+    [0.28125, 0.0, 0.3125, 0.71875, 0.1875, 0.75],
+    [0.25, 0.0, 0.28125, 0.75, 0.125, 0.78125],
+]
+HEADLIGHT_CEILING = [
+    [0.28125, 0.8125, 0.3125, 0.71875, 1.0, 0.75],
+    [0.25, 0.875, 0.28125, 0.75, 1.0, 0.78125],
+]
+HEADLIGHT_WALL_NORTH = [
+    [0.28125, 0.28125, 0.8125, 0.71875, 0.71875, 1.0],
+    [0.25, 0.25, 0.875, 0.75, 0.75, 1.0],
+]
+
+
+def facing_shapes(north):
+    return {
+        facing: rotate_north(north, turns)
+        for facing, turns in (
+            ("north", 0),
+            ("east", 1),
+            ("south", 2),
+            ("west", 3),
+        )
+    }
+
+
+def headlight_shapes():
+    wall = facing_shapes(HEADLIGHT_WALL_NORTH)
+    return {
+        f"{face},{facing}": boxes
+        for face, table in (
+            ("floor", {f: HEADLIGHT_FLOOR for f in wall}),
+            ("ceiling", {f: HEADLIGHT_CEILING for f in wall}),
+            ("wall", wall),
+        )
+        for facing, boxes in table.items()
+    }
+
 
 # Create's `AllShapes.CASING_3PX`: a three-pixel plate on the facing side.
 PANEL_SHAPES = {
@@ -152,11 +250,11 @@ def platform_shapes():
 
 # (id, template key, climbable, pickaxe, recipes)
 BLOCKS = [
-    ("andesite_bogie_steps", LADDER, True, False,
+    ("andesite_bogie_steps", "bogie", True, False,
      ["andesite_bogie_steps", "andesite_bogie_steps_stonecutting"]),
-    ("brass_bogie_steps", LADDER, True, False,
+    ("brass_bogie_steps", "bogie", True, False,
      ["brass_bogie_steps", "brass_bogie_steps_stonecutting"]),
-    ("copper_bogie_steps", LADDER, True, False,
+    ("copper_bogie_steps", "bogie", True, False,
      ["copper_bogie_steps", "copper_bogie_steps_stonecutting"]),
     ("andesite_grab_rails", LADDER, True, False,
      ["andesite_grab_rails", "andesite_grab_rails_stonecutting"]),
@@ -164,11 +262,11 @@ BLOCKS = [
      ["brass_grab_rails", "brass_grab_rails_stonecutting"]),
     ("copper_grab_rails", LADDER, True, False,
      ["copper_grab_rails", "copper_grab_rails_stonecutting"]),
-    ("andesite_door_step", LADDER, False, False,
+    ("andesite_door_step", "doorstep", False, False,
      ["andesite_door_step", "andesite_door_step_stonecutting"]),
-    ("brass_door_step", LADDER, False, False,
+    ("brass_door_step", "doorstep", False, False,
      ["brass_door_step", "brass_door_step_stonecutting"]),
-    ("copper_door_step", LADDER, False, False,
+    ("copper_door_step", "doorstep", False, False,
      ["copper_door_step", "copper_door_step_stonecutting"]),
     ("ornate_iron_trapdoor", "ornate_trapdoor", False, True,
      ["ornate_iron_window"]),
@@ -262,7 +360,8 @@ RECIPE_FILES.update(
 # a recipe that kept `create:*` would load without its ingredient; the
 # substitution keeps every carried recipe craftable and is recorded in
 # ../notes.md. The nine polished-cut stone types with no vanilla equivalent
-# keep no recipe at all (see BLOCKS).ITEM_MAP = {
+# keep no recipe at all (see BLOCKS).
+ITEM_MAP = {
     "create:andesite_alloy": "minecraft:andesite",
     # Brass is the yellow metal, so it maps to vanilla gold and copper to
     # copper — one to one. (Both used to map to copper, which made the four
@@ -456,6 +555,28 @@ def main() -> None:
         }
         if "default_state" in spec:
             declaration["default_state"] = spec["default_state"]
+        if "state_light" in spec:
+            declaration["state_light"] = spec["state_light"]
+        if template == "bogie":
+            declaration["shapes"] = {
+                "property": "facing",
+                "values": facing_shapes(BOGIE_NORTH),
+            }
+        if template == "doorstep":
+            declaration["shapes"] = {
+                "property": "facing",
+                "values": facing_shapes(DOORSTEP_NORTH),
+            }
+        if template == "pilot":
+            declaration["shapes"] = {
+                "property": "facing",
+                "values": facing_shapes(PILOT_NORTH),
+            }
+        if template == LEVER:
+            declaration["shapes"] = {
+                "properties": ["face", "facing"],
+                "values": headlight_shapes(),
+            }
         if template == "platform":
             declaration["shapes"] = {
                 "property": "facing",

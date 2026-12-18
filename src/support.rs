@@ -18,15 +18,19 @@
 //! the down-first precedence is intrinsic rather than an artefact of the loop
 //! order. It is still a read of world state, not a Rust link or a new
 //! block entity; `runtime` owns the pure selection and mapping.
+//!
+//! 0.3.14 adds `/bellsandwhistles map-colour <pos>`: the game's resolved
+//! `MapColor` of the block at a position (the value a filled map paints) read
+//! through the pin's block-state host API and compared with upstream's.
 
 use mod_api::{
-    Command, CommandArgumentValue, CommandInvocation, Compound, DimensionKey, Flow, Host, LevelRef,
-    RegisterCommandsEvent, RunModCommandEvent, ServerHost, Tag, Text,
+    Command, CommandArgumentValue, CommandInvocation, Compound, DimensionKey, Flow, Host,
+    HostBlockStates, LevelRef, RegisterCommandsEvent, RunModCommandEvent, ServerHost, Tag, Text,
 };
 
 use crate::runtime::{
     HEADLIGHT_NEIGHBOURS, HeadlightReading, NeighbourPublication, headlight_reading_at,
-    published_measure, published_speed, published_status,
+    map_colour_matches, published_measure, published_speed, published_status, upstream_map_colour,
 };
 
 /// The NBT keys Create publishes into every solved kinetics node's saved data.
@@ -48,6 +52,9 @@ pub(crate) fn on_register_commands(event: &mut RegisterCommandsEvent<'_>) {
     event.commands.push(Command::new(
         "bellsandwhistles headlight-status <pos:block_pos>",
     ));
+    event
+        .commands
+        .push(Command::new("bellsandwhistles map-colour <pos:block_pos>"));
 }
 
 pub(crate) fn on_run_mod_command(
@@ -62,6 +69,7 @@ pub(crate) fn on_run_mod_command(
         (Some("bellsandwhistles"), Some("headlight-status")) => {
             read_headlight_status(host, invocation)
         }
+        (Some("bellsandwhistles"), Some("map-colour")) => read_map_colour(host, invocation),
         _ => Flow::Continue,
     }
 }
@@ -221,6 +229,59 @@ fn read_headlight_status(host: &mut dyn ServerHost, invocation: &CommandInvocati
         &format!(
             "BELLS_HEADLIGHT_STATUS x={} y={} z={} source={source} status={status} stress={stress}",
             pos[0], pos[1], pos[2]
+        ),
+    );
+    Flow::Cancel
+}
+
+/// The map-colour readout (0.3.14): the game's own `MapColor` for the block at a
+/// position, compared with upstream's. `BlockState.getMapColor` is exactly what
+/// `MapItem.update` colours a filled map's column with; the pin exposes it as
+/// `BlockStatesHost::block_state_map_color`, and the state at a position as
+/// `LevelsHost::level_block_state` (both supertraits of `ServerHost`). It reads
+/// world state, adds no block entity and names no other port's Rust.
+fn read_map_colour(host: &mut dyn ServerHost, invocation: &CommandInvocation) -> Flow {
+    let Some(pos) = block_pos(invocation, "pos") else {
+        reply(
+            host,
+            "BELLS_MAP_COLOUR refused: usage /bellsandwhistles map-colour <x> <y> <z>",
+        );
+        return Flow::Cancel;
+    };
+    let Some(level) = level(host, &invocation.dimension) else {
+        reply(host, "BELLS_MAP_COLOUR refused: dimension not loaded");
+        return Flow::Cancel;
+    };
+    let Some(state) = level.block_state(&*host, pos) else {
+        reply(host, "BELLS_MAP_COLOUR refused: no block at that position");
+        return Flow::Cancel;
+    };
+    let Some(block) = level.block(&*host, pos) else {
+        reply(host, "BELLS_MAP_COLOUR refused: no block at that position");
+        return Flow::Cancel;
+    };
+    let id = block.id(&*host).to_owned();
+    // The stamped facade (`handle:BlockStates::map_color` in the pin's
+    // surface.json): the raw host method is a draft this pin does not stamp.
+    let observed = {
+        let states = host.block_states();
+        states.map_color(state)
+    };
+    let expected = upstream_map_colour(&id);
+    reply(
+        host,
+        &format!(
+            "BELLS_MAP_COLOUR x={} y={} z={} colour={} expected={} match={}",
+            pos[0],
+            pos[1],
+            pos[2],
+            observed.map_or_else(|| "none".to_owned(), |colour| colour.to_string()),
+            expected.map_or_else(|| "none".to_owned(), |colour| colour.to_string()),
+            if map_colour_matches(&id, observed) {
+                "yes"
+            } else {
+                "no"
+            }
         ),
     );
     Flow::Cancel

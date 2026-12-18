@@ -28,7 +28,7 @@
 #      trapdoors are `half=bottom`, pumpkins face horizontally;
 #   5. tags: the six rails are `#minecraft:climbable`, the 27 stone/metal blocks
 #      are `#minecraft:mineable/pickaxe`, and the cross controls are absent;
-#   6. the headlight emits light 15 while a casing emits 0;
+#   6. the headlight emits light 15 when powered=true (0.3.8 state_light) and a casing emits 0;
 #   7. eight blocks drop themselves with the right tool;
 #   8. EVERY carried recipe is crafted (tools/recipe_check.py): the 30 at a
 #      crafting table and the 10 at a stonecutter. Each asserts its declared
@@ -54,8 +54,8 @@
 # Bells & Whistles item: the run MUST fail, proving the drop assertion is not vacuous.
 set -euo pipefail
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/bellsandwhistles
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 # A launcher-built game carries the mod; `horizon-ctl` must come from the same build (the shared
 # binary is published per pin, and none exists at 0b14f8a yet). Nothing here builds a game:
 # `tools/horizon.py` is retired with the .hnmod format.
@@ -107,6 +107,50 @@ CONTROL_HEADLIGHT_FACE_ORDER_Z=${CONTROL_HEADLIGHT_FACE_ORDER_Z:-0}
 # the east-wins assertion MUST fail. This is the 0.3.6 red leg, run with only the
 # north publisher present (as 0.3.5 did with only the east publisher).
 NO_EAST_PUBLISH=${NO_EAST_PUBLISH:-0}
+# HEADLIGHT_FACE_ORDER_S=1 - the last pair of the face order (0.3.12): driven
+# shafts NORTH (301 102 -1) and SOUTH (301 102 1) of our headlight, nothing
+# west/east/below, so the north face (index 3) must beat the south face (4).
+# Needs the two-mod game from tools/build-game.sh.
+HEADLIGHT_FACE_ORDER_S=${HEADLIGHT_FACE_ORDER_S:-0}
+CONTROL_HEADLIGHT_FACE_ORDER_S=${CONTROL_HEADLIGHT_FACE_ORDER_S:-0}
+# NO_NORTH_PUBLISH=1 leaves the north shaft undriven while the south shaft
+# publishes: the north-wins assertion MUST fail. This is the 0.3.12 red leg.
+# (The brief's `NO_SOUTH_PUBLISH` name is spelled NO_NORTH_PUBLISH here because
+# the red it describes is "only south publishing", the 0.3.5/0.3.6
+# NO_<winner>_PUBLISH convention.)
+NO_NORTH_PUBLISH=${NO_NORTH_PUBLISH:-0}
+# HEADLIGHT_FACE_ORDER_UP=1 - the last adjacent pair (0.3.13): driven shafts
+# SOUTH (301 102 1) and UP (301 103 0) around our headlight, nothing
+# west/east/north and plain stone below, so the south face (index 4) must beat
+# the up face (5) - the one face never exercised as a competing publisher.
+# Needs the two-mod game from tools/build-game.sh.
+HEADLIGHT_FACE_ORDER_UP=${HEADLIGHT_FACE_ORDER_UP:-0}
+CONTROL_HEADLIGHT_FACE_ORDER_UP=${CONTROL_HEADLIGHT_FACE_ORDER_UP:-0}
+# NO_SOUTH_PUBLISH=1 leaves the south shaft undriven while the UP shaft
+# publishes: the south-wins assertion MUST fail with source=301,103,0. This is
+# the 0.3.13 red leg.
+NO_SOUTH_PUBLISH=${NO_SOUTH_PUBLISH:-0}
+# HEADLIGHT_POWERED=1 — 0.3.8: the headlight's light follows its lever
+# template's `powered` state via `state_light` (15 when true, 0 otherwise).
+# Needs only the single-mod game (no Create, no block entity).
+HEADLIGHT_POWERED=${HEADLIGHT_POWERED:-0}
+CONTROL_HEADLIGHT_POWERED=${CONTROL_HEADLIGHT_POWERED:-0}
+# SHAPES=1 — 0.3.9 declared-shape collision rig (standalone form of the
+# default leg's shape section; SELFTEST=<family>-shape inverts that family).
+SHAPES=${SHAPES:-0}
+CONTROL_SHAPES=${CONTROL_SHAPES:-0}
+# PANEL_LIGHT=1 — 0.3.10 standalone form of the panels' light-0 assertion.
+PANEL_LIGHT=${PANEL_LIGHT:-0}
+CONTROL_PANEL_LIGHT=${CONTROL_PANEL_LIGHT:-0}
+# MAP_COLOUR=1 - 0.3.14: standalone form of the map-colour family in the default
+# leg. Reads the game's resolved MapColor of every declared block through
+# /bellsandwhistles map-colour and compares it with upstream's table.
+# SELFTEST=map-colour inverts one block's expected colour (the leg must fail).
+MAP_COLOUR=${MAP_COLOUR:-0}
+# CREATIVE_TAB=1 - 0.3.15: the live creative-tab listing (gap 11), read through
+# `ctl ui`'s creative display slots. SELFTEST=creative-tab inverts the expected
+# count of tabs listing exactly the declared 36 ids (the leg must fail).
+CREATIVE_TAB=${CREATIVE_TAB:-0}
 # RECIPES_ONLY=1 stops after the recipe phase: the red/green leg for that family.
 RECIPES_ONLY=${RECIPES_ONLY:-0}
 # The recipe data the check reads (`--data`); a red run points it at the
@@ -158,6 +202,44 @@ fi
 # A face-order-z control leg is the same east/north scenario on the unmodded game.
 if [ "$CONTROL_HEADLIGHT_FACE_ORDER_Z" = 1 ]; then
     HEADLIGHT_FACE_ORDER_Z=1
+fi
+if [ "$SELFTEST" = headlight-face-order-s ]; then
+    HEADLIGHT_FACE_ORDER_S=1
+fi
+# A face-order-s control leg is the same north/south scenario on the unmodded game.
+if [ "$CONTROL_HEADLIGHT_FACE_ORDER_S" = 1 ]; then
+    HEADLIGHT_FACE_ORDER_S=1
+fi
+if [ "$SELFTEST" = headlight-face-order-up ]; then
+    HEADLIGHT_FACE_ORDER_UP=1
+fi
+# A face-order-up control leg is the same south/up scenario on the unmodded game.
+if [ "$CONTROL_HEADLIGHT_FACE_ORDER_UP" = 1 ]; then
+    HEADLIGHT_FACE_ORDER_UP=1
+fi
+if [ "$SELFTEST" = headlight-powered ]; then
+    HEADLIGHT_POWERED=1
+fi
+if [ "$CONTROL_HEADLIGHT_POWERED" = 1 ]; then
+    HEADLIGHT_POWERED=1
+fi
+case "$SELFTEST" in
+    pilot-shape|doorstep-shape|headlight-shape|bogie-shape|*-shape-east|*-shape-south|*-shape-west) SHAPES=1 ;;
+esac
+if [ "$CONTROL_SHAPES" = 1 ]; then
+    SHAPES=1
+fi
+if [ "$SELFTEST" = panel-light ]; then
+    PANEL_LIGHT=1
+fi
+if [ "$CONTROL_PANEL_LIGHT" = 1 ]; then
+    PANEL_LIGHT=1
+fi
+if [ "$SELFTEST" = map-colour ] || [ "$MAP_COLOUR" = 1 ]; then
+    MAP_COLOUR=1
+fi
+if [ "$SELFTEST" = creative-tab ] || [ "$CREATIVE_TAB" = 1 ]; then
+    CREATIVE_TAB=1
 fi
 
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL (build it against the same SDK pin as GAME)" >&2; exit 1; }
@@ -825,6 +907,665 @@ headlight_face_order_z_leg() {
 
 if [ "$HEADLIGHT_FACE_ORDER_Z" = 1 ]; then headlight_face_order_z_leg; fi
 
+# ------------------------------------- 0.3.12 north vs south, the last face pair
+# 0.3.4 proved down (0) beats east (2), 0.3.5 west (1) beats east (2), 0.3.6 east
+# (2) beats north (3). Here the two publishers are NORTH (301 102 -1) and SOUTH
+# (301 102 1) at the headlight's own y, with plain stone below (301 101 0) and
+# nothing west/east. The face order ranks north (3) before south (4), so the
+# parsed readout must name the north shaft. Both shafts are genuine publishers,
+# so the choice is not vacuous; the plain-stone headlight, the red setup with
+# only the south publisher and the SELFTEST inversion make it fail-capable.
+headlight_face_order_s_leg() {
+    local X=301 Y=101 HY=102 reply north south expect placed
+
+    if [ "$CONTROL_HEADLIGHT_FACE_ORDER_S" = 1 ]; then
+        say "headlight-face-order-s control: the unmodded game has no readout command"
+        launch BellsFaceOrderSControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+        echo "control reply: $reply"
+        echo "FAIL: headlight-face-order-s control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "headlight-face-order-s: north and south both publish at our headlight's y; north must win"
+    launch BellsFaceOrderS
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # Nothing west, east or below: plain stone at 301 101 0, air at 300/302 102 0.
+    ctl command "execute in minecraft:the_end run setblock $X $Y 0 minecraft:stone" >/dev/null
+    # North shaft 301 102 -1 along z, driven by its motor at z=-2.
+    # NO_NORTH_PUBLISH=1 is the red setup: no north network at all, so only the
+    # south shaft publishes and the north-source assertion must fail.
+    if [ "$NO_NORTH_PUBLISH" != 1 ]; then
+        ctl command "execute in minecraft:the_end run setblock $X $HY -1 create:shaft[axis=z]" >/dev/null
+        ctl command "execute in minecraft:the_end run setblock $X $HY -2 create:creative_motor[facing=south]" >/dev/null
+    fi
+    # South shaft 301 102 1 along z, its own motor at z=2 facing north.
+    ctl command "execute in minecraft:the_end run setblock $X $HY 1 create:shaft[axis=z]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $X $HY 2 create:creative_motor[facing=north]" >/dev/null
+    # The queried object is OUR block at 301 102 0, not a Create block.
+    ctl command "execute in minecraft:the_end run setblock $X $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 25 >/dev/null
+    placed=$(block_state "$X" "$HY" 0)
+    echo "face-order-s rig: below=$(ctl block $X $Y 0 | jq -r '.block // "?"') west=$(ctl block 300 $HY 0 | jq -r '.block // "?"') north=$(ctl block $X $HY -1 | jq -r '.block // "?"') south=$(ctl block $X $HY 1 | jq -r '.block // "?"') east=$(ctl block 302 $HY 0 | jq -r '.block // "?"') headlight=$placed"
+    [ "$placed" = "bellsandwhistles:headlight" ] || fail "the queried headlight did not place: '$placed'"
+
+    # The south network is asserted first so a north win is not vacuous: a
+    # genuine publisher exists (and is the only one in the red setup).
+    south=$(ask "CREATE_NETWORK published" "create network $X $HY 1")
+    echo "south publish reply: $south"
+    case "$south" in
+        *"CREATE_NETWORK published x=$X y=$HY z=1"*)
+            echo "Create published into the SOUTH shaft's saved NBT" ;;
+        *) fail "the south shaft did not publish: '$south'" ;;
+    esac
+    north=$(ask "CREATE_NETWORK published" "create network $X $HY -1")
+    echo "north publish reply: $north"
+    if [ "$NO_NORTH_PUBLISH" != 1 ]; then
+        case "$north" in
+            *"CREATE_NETWORK published x=$X y=$HY z=-1"*)
+                echo "Create published into the NORTH shaft's saved NBT" ;;
+            *) fail "the north shaft did not publish: '$north'" ;;
+        esac
+    fi
+
+    expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=$X,$HY,-1 status=Running"
+    if [ "$SELFTEST" = headlight-face-order-s ]; then
+        # The false claim: the headlight reports the SOUTH neighbour. It must not hold.
+        expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=$X,$HY,1 status=Running"
+    fi
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+    echo "face-order-s headlight reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = headlight-face-order-s ]; then
+                echo "FAIL: SELFTEST headlight-face-order-s: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: with north and south publishing at its own y, the headlight reports the north shaft (source=$X,$HY,-1 status=Running)" ;;
+        *)
+            if [ "$SELFTEST" = headlight-face-order-s ]; then
+                echo "FAIL: SELFTEST headlight-face-order-s (selftest: must fail): expected '$expect', got '$reply'" >&2
+                exit 1
+            fi
+            fail "face-order-s headlight readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: plain stone has no publishing neighbour.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 306 $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 306 $HY 0")
+    echo "plain-stone headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS x=306 y=$HY z=0 source=none status=Idle stress=0"*)
+            echo "PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)" ;;
+        *) fail "plain-stone headlight: expected source=none status=Idle stress=0, got '$reply'" ;;
+    esac
+
+    echo "PASS: face-order-s gate closed - north wins over south (source=$X,$HY,-1 status=Running) with nothing west/east/below and a plain-stone Idle/0 differential"
+    exit 0
+}
+
+if [ "$HEADLIGHT_FACE_ORDER_S" = 1 ]; then headlight_face_order_s_leg; fi
+
+# ------------------------------------- 0.3.13 south vs up, the last adjacent pair
+# 0.3.4 proved down (0) beats east (2), 0.3.5 west (1) beats east (2), 0.3.6 east
+# (2) beats north (3), 0.3.12 north (3) beats south (4). Here the two publishers
+# are SOUTH (301 102 1) and UP (301 103 0), with plain stone below (301 101 0)
+# and nothing west/east/north. The face order ranks south (4) before up (5) -
+# the one face never exercised as a competing publisher - so the parsed readout
+# must name the south shaft. Both shafts are genuine publishers, so the choice
+# is not vacuous; the plain-stone headlight, the red setup with only the up
+# publisher and the SELFTEST inversion make the assertion fail-capable.
+headlight_face_order_u_leg() {
+    local X=301 Y=101 HY=102 reply south up expect placed
+
+    if [ "$CONTROL_HEADLIGHT_FACE_ORDER_UP" = 1 ]; then
+        say "headlight-face-order-up control: the unmodded game has no readout command"
+        launch BellsFaceOrderUpControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run tp @s 300.5 101 0.5" >/dev/null
+        ctl wait 5 >/dev/null
+        reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+        echo "control reply: $reply"
+        echo "FAIL: headlight-face-order-up control: an unmodded game answered '$reply' (no readout exists there)" >&2
+        exit 1
+    fi
+
+    say "headlight-face-order-up: south and up both publish around our headlight; south must win"
+    launch BellsFaceOrderUp
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 101 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 100 290 312 100 4 minecraft:stone"
+    end "fill 292 101 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+
+    # Nothing west, east or north publishes: plain stone at 301 101 0 (the down
+    # face) and air at 300/302 102 0 and 301 102 -1.
+    ctl command "execute in minecraft:the_end run setblock $X $Y 0 minecraft:stone" >/dev/null
+    # UP shaft 301 103 0 along y, driven by its motor at 301 104 0 facing down.
+    ctl command "execute in minecraft:the_end run setblock $X $((HY + 1)) 0 create:shaft[axis=y]" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock $X $((HY + 2)) 0 create:creative_motor[facing=down]" >/dev/null
+    # SOUTH shaft 301 102 1 along z, driven by its motor at z=2 facing north.
+    # NO_SOUTH_PUBLISH=1 is the red setup: no south network at all, so only the
+    # up shaft publishes and the south-source assertion must fail.
+    if [ "$NO_SOUTH_PUBLISH" != 1 ]; then
+        ctl command "execute in minecraft:the_end run setblock $X $HY 1 create:shaft[axis=z]" >/dev/null
+        ctl command "execute in minecraft:the_end run setblock $X $HY 2 create:creative_motor[facing=north]" >/dev/null
+    fi
+    # The queried object is OUR block at 301 102 0, not a Create block.
+    ctl command "execute in minecraft:the_end run setblock $X $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 25 >/dev/null
+    placed=$(block_state "$X" "$HY" 0)
+    echo "face-order-up rig: below=$(ctl block $X $Y 0 | jq -r '.block // "?"') west=$(ctl block 300 $HY 0 | jq -r '.block // "?"') north=$(ctl block $X $HY -1 | jq -r '.block // "?"') south=$(ctl block $X $HY 1 | jq -r '.block // "?"') up=$(ctl block $X $((HY + 1)) 0 | jq -r '.block // "?"') east=$(ctl block 302 $HY 0 | jq -r '.block // "?"') headlight=$placed"
+    [ "$placed" = "bellsandwhistles:headlight" ] || fail "the queried headlight did not place: '$placed'"
+
+    # The up network is asserted first so a south win is not vacuous: a genuine
+    # second publisher exists (and is the only one in the red setup).
+    up=$(ask "CREATE_NETWORK published" "create network $X $((HY + 1)) 0")
+    echo "up publish reply: $up"
+    case "$up" in
+        *"CREATE_NETWORK published x=$X y=$((HY + 1)) z=0"*)
+            echo "Create published into the UP shaft's saved NBT" ;;
+        *) fail "the up shaft did not publish: '$up'" ;;
+    esac
+    south=$(ask "CREATE_NETWORK published" "create network $X $HY 1")
+    echo "south publish reply: $south"
+    if [ "$NO_SOUTH_PUBLISH" != 1 ]; then
+        case "$south" in
+            *"CREATE_NETWORK published x=$X y=$HY z=1"*)
+                echo "Create published into the SOUTH shaft's saved NBT" ;;
+            *) fail "the south shaft did not publish: '$south'" ;;
+        esac
+    fi
+
+    expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=$X,$HY,1 status=Running"
+    if [ "$SELFTEST" = headlight-face-order-up ]; then
+        # The false claim: the headlight reports the UP neighbour. It must not hold.
+        expect="BELLS_HEADLIGHT_STATUS x=$X y=$HY z=0 source=$X,$((HY + 1)),0 status=Running"
+    fi
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status $X $HY 0")
+    echo "face-order-up headlight reply: $reply"
+    case "$reply" in
+        *"$expect"*)
+            if [ "$SELFTEST" = headlight-face-order-up ]; then
+                echo "FAIL: SELFTEST headlight-face-order-up: the false claim held ('$expect')" >&2
+                exit 1
+            fi
+            echo "PASS: with south and up publishing around it, the headlight reports the south shaft (source=$X,$HY,1 status=Running)" ;;
+        *)
+            if [ "$SELFTEST" = headlight-face-order-up ]; then
+                echo "FAIL: SELFTEST headlight-face-order-up (selftest: must fail): expected '$expect', got '$reply'" >&2
+                exit 1
+            fi
+            fail "face-order-up headlight readout: expected '$expect', got '$reply'" ;;
+    esac
+
+    # The fail-capable differential: plain stone has no publishing neighbour.
+    ctl command "execute in minecraft:the_end run setblock 306 $Y 0 minecraft:stone" >/dev/null
+    ctl command "execute in minecraft:the_end run setblock 306 $HY 0 bellsandwhistles:headlight" >/dev/null
+    ctl wait 5 >/dev/null
+    reply=$(ask "BELLS_HEADLIGHT_STATUS" "bellsandwhistles headlight-status 306 $HY 0")
+    echo "plain-stone headlight reply: $reply"
+    case "$reply" in
+        *"BELLS_HEADLIGHT_STATUS x=306 y=$HY z=0 source=none status=Idle stress=0"*)
+            echo "PASS: a headlight above plain stone reads source=none status=Idle stress=0 (the driven value was not vacuous)" ;;
+        *) fail "plain-stone headlight: expected source=none status=Idle stress=0, got '$reply'" ;;
+    esac
+
+    echo "PASS: face-order-up gate closed - south wins over up (source=$X,$HY,1 status=Running) with nothing west/east/north/below and a plain-stone Idle/0 differential"
+    exit 0
+}
+
+if [ "$HEADLIGHT_FACE_ORDER_UP" = 1 ]; then headlight_face_order_u_leg; fi
+
+# ------------------------------------- 0.3.8 headlight light follows `powered`
+# The lever template gives the headlight a `powered` state upstream does not
+# have; `state_light` now ties emission to it: 15 when powered=true, 0 when
+# false. Place powered=false, read light 0; toggle by right-click (interact),
+# read powered=true and light 15 ('f'). SELFTEST=headlight-powered inverts the
+# first expectation (15 while powered=false) and must fail naming the observed 0.
+headlight_powered_leg() {
+    local X=301 Y=102 st lt want
+    if [ "$CONTROL_HEADLIGHT_POWERED" = 1 ]; then
+        say "headlight-powered control: the unmodded game has no bellsandwhistles:headlight"
+        launch BellsHeadlightPoweredControl "$CONTROL_GAME"
+        ctl command "execute in minecraft:the_end run setblock $X $Y 0 bellsandwhistles:headlight[face=wall,facing=north,powered=false]" >/dev/null
+        ctl wait 5 >/dev/null
+        st=$(block_state "$X" "$Y" 0)
+        echo "control block: $st"
+        echo "FAIL: headlight-powered control: an unmodded game placed bellsandwhistles:headlight ('$st')" >&2
+        exit 1
+    fi
+    say "headlight-powered: light 0 at powered=false, 15 after interact toggle"
+    launch BellsHeadlightPowered
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 102 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 101 290 312 101 4 minecraft:stone"
+    end "fill 292 102 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+    end "setblock $X $Y 0 bellsandwhistles:headlight[face=wall,facing=north,powered=false]"
+    ctl wait 5 >/dev/null
+    st=$(full_state "$X" "$Y" 0)
+    echo "placed state: $st"
+    assert_prop "$st" powered false
+    lt=$(ctl light $X $Y 0 $X $Y 0 | jq -r '.block')
+    want=0
+    if [ "$SELFTEST" = headlight-powered ]; then want=f; fi
+    echo "light at powered=false: $lt (expected $want)"
+    if [ "$lt" != "$want" ]; then
+        if [ "$SELFTEST" = headlight-powered ]; then
+            echo "FAIL: SELFTEST headlight-powered: light at powered=false is '$lt', expected inverted 'f' (the false claim failed as required when observed != f)" >&2
+            exit 1
+        fi
+        fail "headlight-powered: light at powered=false is '$lt', expected '0'"
+    fi
+    [ "$SELFTEST" = headlight-powered ] && { echo "FAIL: SELFTEST headlight-powered: the false claim held (light '$lt' at powered=false)" >&2; exit 1; }
+    echo "PASS: headlight emits 0 while powered=false"
+    end "tp @s 300.5 102 0.5"
+    ctl look-at-block $X $Y 0 >/dev/null || true
+    ctl interact $X $Y 0 >/dev/null || true
+    ctl wait 5 >/dev/null
+    st=$(full_state "$X" "$Y" 0)
+    echo "toggled state: $st"
+    assert_prop "$st" powered true
+    lt=$(ctl light $X $Y 0 $X $Y 0 | jq -r '.block')
+    echo "light at powered=true: $lt"
+    [ "$lt" = "f" ] || fail "headlight-powered: light at powered=true is '$lt', expected 'f' (15)"
+    echo "PASS: headlight emits 15 after interact toggled powered=true"
+    echo "PASS: headlight-powered gate closed — light follows powered (0 at false, 15 at true)"
+    exit 0
+}
+
+if [ "$HEADLIGHT_POWERED" = 1 ]; then headlight_powered_leg; fi
+
+# ------------------------------------- 0.3.9 declared-shape collision rig
+# Standalone form of the default leg's shape section. SELFTEST=<family>-shape
+# expects the TEMPLATE resting y for that family (91 for pilot, 88-ish floor
+# for the slab/floor/bogie shapes) and must fail naming the observed y.
+shapes_leg() {
+    local y
+    s_rest_y() {
+        end "tp @s $1 $2 $3" >/dev/null
+        ctl wait 60 >/dev/null
+        ctl state | jq -r '.player.position[1]'
+    }
+    s_near() {
+        awk -v g="$1" -v w="$2" -v t="$3" 'BEGIN{d=g-w; if(d<0)d=-d; exit !(d<=t)}' \
+            || fail "$4: resting y is '$1', expected '$2' (±$3)"
+    }
+    s_selftest() { # s_selftest OBSERVED INVERTED TOL LABEL — always exits 1, naming observed
+        if awk -v g="$1" -v w="$2" -v t="$3" 'BEGIN{d=g-w; if(d<0)d=-d; exit !(d<=t)}'; then
+            echo "FAIL: SELFTEST $4: the false claim held (resting y '$1' == inverted '$2')" >&2
+        else
+            echo "FAIL: SELFTEST $4: the false claim failed as required (resting y is '$1', inverted expectation '$2')" >&2
+        fi
+        exit 1
+    }
+    s_rig() {
+        end "setblock $1 87 $2 minecraft:stone"
+        end "setblock $1 90 $2 $3"
+        ctl wait 3 >/dev/null
+    }
+    if [ "$CONTROL_SHAPES" = 1 ]; then
+        say "shapes control: the unmodded game has no bellsandwhistles blocks"
+        launch BellsShapesControl "$CONTROL_GAME"
+        end "setblock 301 90 0 bellsandwhistles:polished_andesite_pilot[facing=north]"
+        ctl wait 5 >/dev/null
+        echo "FAIL: shapes control: an unmodded game placed a bellsandwhistles block" >&2
+        exit 1
+    fi
+    say "shapes: resting y on declared boxes vs template controls"
+    launch BellsShapes
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 89 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 88 290 312 88 4 minecraft:stone"
+    end "fill 292 89 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+    ctl command "gamemode survival @s" >/dev/null || fail "gamemode survival failed"
+    s_rig 301 8 "bellsandwhistles:andesite_door_step[facing=north]"
+    s_rig 303 8 "minecraft:ladder[facing=north]"
+    s_rig 301 10 "bellsandwhistles:polished_andesite_pilot[facing=north]"
+    s_rig 303 10 "minecraft:carved_pumpkin"
+    s_rig 301 12 "bellsandwhistles:headlight[face=floor,facing=north,powered=false]"
+    s_rig 303 12 "minecraft:lever[face=floor,facing=north,powered=false]"
+    s_rig 301 6 "bellsandwhistles:andesite_bogie_steps[facing=north]"
+    s_rig 303 6 "bellsandwhistles:andesite_grab_rails[facing=north]"
+
+    y=$(s_rest_y 301.5 94 8.875); echo "door-step resting y: $y"
+    if [ "$SELFTEST" = doorstep-shape ]; then
+        s_selftest "$y" 91 0.04 doorstep-shape
+    fi
+    s_near "$y" 90.03125 0.05 "door-step shape"
+    y=$(s_rest_y 303.5 94 8.875); echo "ladder control resting y: $y"
+    s_near "$y" 91 0.04 "ladder control"
+
+    y=$(s_rest_y 301.5 94 10.75); echo "pilot resting y: $y"
+    if [ "$SELFTEST" = pilot-shape ]; then
+        s_selftest "$y" 91 0.04 pilot-shape
+    fi
+    s_near "$y" 90.875 0.04 "pilot shape"
+    y=$(s_rest_y 303.5 94 10.5); echo "pumpkin control resting y: $y"
+    s_near "$y" 91 0.04 "pumpkin control"
+
+    y=$(s_rest_y 301.5 94 12.5); echo "headlight-floor resting y: $y"
+    if [ "$SELFTEST" = headlight-shape ]; then
+        s_selftest "$y" 88 0.05 headlight-shape
+    fi
+    s_near "$y" 90.1875 0.05 "headlight-floor shape"
+    y=$(s_rest_y 303.5 94 12.5); echo "lever control resting y: $y"
+    awk -v g="$y" 'BEGIN{d=g-90.1875; if(d<0)d=-d; exit !(d>0.2)}' || fail "lever control resting y is '$y', expected to differ from headlight-floor 90.1875 by >0.2"
+
+    y=$(s_rest_y 301.5 94 6.9375); echo "bogie-steps resting y: $y"
+    if [ "$SELFTEST" = bogie-shape ]; then
+        s_selftest "$y" 91 0.04 bogie-shape
+    fi
+    s_near "$y" 91 0.04 "bogie-steps shape"
+    y=$(s_rest_y 303.5 94 6.9375); echo "grab-rails resting y: $y"
+    s_near "$y" 91 0.04 "grab-rails ladder-template"
+
+    # Rotated facings (0.3.11 evidence): same rig, facings east/south/west.
+    s_rot() { # s_rot LABEL TEST TWIN DX DZ WANT TOL TWANT ROW INVERTED
+        local label=$1 test=$2 twin=$3 dx=$4 dz=$5 want=$6 tol=$7 twant=$8 row=$9 inv=${10}
+        s_rig 301 "$row" "$test"
+        s_rig 303 "$row" "$twin"
+        y=$(s_rest_y "301$dx" 94 "$row$dz"); echo "$label resting y: $y (declared top $want)"
+        if [ -n "$inv" ]; then s_selftest "$y" "$inv" "$tol" "$label"; fi
+        s_near "$y" "$want" "$tol" "$label"
+        y=$(s_rest_y "303$dx" 94 "$row$dz"); echo "$label twin resting y: $y (expect $twant)"
+        if [ "$twant" = differ ]; then
+            awk -v g="$y" -v w="$want" 'BEGIN{d=g-w; if(d<0)d=-d; exit !(d>0.1)}' \
+                || fail "$label twin resting y is '$y', expected to differ from $want by >0.1"
+        else
+            s_near "$y" "$twant" 0.04 "$label twin"
+        fi
+    }
+    inv_for() { case "$SELFTEST" in "$1-$2") printf '%s' "$3";; *) printf '';; esac }
+    s_rot doorstep-east "bellsandwhistles:andesite_door_step[facing=east]" "minecraft:ladder[facing=east]" ".125" ".5" 90.03125 0.05 91 8 "$(inv_for doorstep-shape east 91)"
+    s_rot doorstep-south "bellsandwhistles:andesite_door_step[facing=south]" "minecraft:ladder[facing=south]" ".53" ".125" 90.03125 0.05 91 8 "$(inv_for doorstep-shape south 91)"
+    s_rot doorstep-west "bellsandwhistles:andesite_door_step[facing=west]" "minecraft:ladder[facing=west]" ".875" ".5" 90.03125 0.05 91 8 "$(inv_for doorstep-shape west 91)"
+    s_rot pilot-east "bellsandwhistles:polished_andesite_pilot[facing=east]" "minecraft:carved_pumpkin" ".1875" ".515625" 90.875 0.04 91 10 "$(inv_for pilot-shape east 91)"
+    s_rot pilot-south "bellsandwhistles:polished_andesite_pilot[facing=south]" "minecraft:carved_pumpkin" ".484" ".1875" 90.875 0.04 91 10 "$(inv_for pilot-shape south 91)"
+    s_rot pilot-west "bellsandwhistles:polished_andesite_pilot[facing=west]" "minecraft:carved_pumpkin" ".8125" ".484" 90.875 0.04 91 10 "$(inv_for pilot-shape west 91)"
+    s_rot bogie-east "bellsandwhistles:andesite_bogie_steps[facing=east]" "minecraft:ladder[facing=east]" ".0625" ".5" 91 0.04 91 6 "$(inv_for bogie-shape east 88)"
+    s_rot bogie-south "bellsandwhistles:andesite_bogie_steps[facing=south]" "minecraft:ladder[facing=south]" ".5" ".0625" 91 0.04 91 6 "$(inv_for bogie-shape south 88)"
+    s_rot bogie-west "bellsandwhistles:andesite_bogie_steps[facing=west]" "minecraft:ladder[facing=west]" ".9375" ".5625" 91 0.04 91 6 "$(inv_for bogie-shape west 88)"
+    s_rot headlight-east "bellsandwhistles:headlight[face=wall,facing=east,powered=false]" "minecraft:lever[face=wall,facing=east,powered=false]" ".0625" ".5" 90.75 0.05 differ 12 "$(inv_for headlight-shape east 88)"
+    s_rot headlight-south "bellsandwhistles:headlight[face=wall,facing=south,powered=false]" "minecraft:lever[face=wall,facing=south,powered=false]" ".625" ".0625" 90.75 0.05 differ 12 "$(inv_for headlight-shape south 88)"
+    s_rot headlight-west "bellsandwhistles:headlight[face=wall,facing=west,powered=false]" "minecraft:lever[face=wall,facing=west,powered=false]" ".9375" ".625" 90.75 0.05 differ 12 "$(inv_for headlight-shape west 88)"
+
+    echo "PASS: shapes gate closed — resting y matches declared boxes with template controls differing"
+    exit 0
+}
+
+if [ "$SHAPES" = 1 ]; then shapes_leg; fi
+
+# ------------------------------------- 0.3.10 metro panels emit no light
+# Standalone form of the default leg's panel check. SELFTEST=panel-light
+# expects the old inherited 'e' at the panel and must fail naming observed '0'.
+panel_light_leg() {
+    local lt
+    if [ "$CONTROL_PANEL_LIGHT" = 1 ]; then
+        say "panel-light control: the unmodded game has no bellsandwhistles panels"
+        launch BellsPanelLightControl "$CONTROL_GAME"
+        end "setblock 301 90 0 bellsandwhistles:metro_panel[facing=up]"
+        ctl wait 5 >/dev/null
+        echo "FAIL: panel-light control: an unmodded game placed a bellsandwhistles panel" >&2
+        exit 1
+    fi
+    say "panel-light: isolated panel reads 0, end_rod twin reads e"
+    launch BellsPanelLight
+    end "forceload add 292 90 312 110"
+    end "tp @s 300.5 89 0.5"
+    ctl wait 20 >/dev/null
+    end "fill 292 88 290 312 88 4 minecraft:stone"
+    end "fill 292 89 290 312 112 4 minecraft:air"
+    end "kill @e[type=minecraft:item]"
+    end "difficulty peaceful"
+    ctl wait 10 >/dev/null
+    ctl close >/dev/null 2>&1 || true
+    end "setblock 301 90 0 bellsandwhistles:metro_panel[facing=up]"
+    end "setblock 301 90 6 bellsandwhistles:corrugated_metro_panel[facing=up]"
+    end "setblock 310 90 0 minecraft:end_rod[facing=up]"
+    ctl wait 5 >/dev/null
+    lt=$(ctl light 301 90 0 301 90 0 | jq -r '.block')
+    echo "metro_panel light: $lt"
+    if [ "$SELFTEST" = panel-light ]; then
+        if [ "$lt" = "e" ]; then
+            echo "FAIL: SELFTEST panel-light: the false claim held (panel light 'e')" >&2
+        else
+            echo "FAIL: SELFTEST panel-light: the false claim failed as required (panel light is '$lt', inverted expectation 'e')" >&2
+        fi
+        exit 1
+    fi
+    [ "$lt" = "0" ] || fail "metro_panel light is '$lt', expected '0'"
+    lt=$(ctl light 301 90 6 301 90 6 | jq -r '.block')
+    echo "corrugated_metro_panel light: $lt"
+    [ "$lt" = "0" ] || fail "corrugated_metro_panel light is '$lt', expected '0'"
+    lt=$(ctl light 310 90 0 310 90 0 | jq -r '.block')
+    echo "end_rod twin light: $lt"
+    [ "$lt" = "e" ] || fail "end_rod twin light is '$lt', expected 'e' (14)"
+    echo "PASS: panel-light gate closed — both panels emit 0, end_rod twin emits e"
+    exit 0
+}
+
+if [ "$PANEL_LIGHT" = 1 ]; then panel_light_leg; fi
+
+# ------------------------------------- 0.3.14 map colours: the in-game readout
+# The game resolves a placed block's MapColor from its declaration
+# (mod_content.rs consumes properties.map_color; the map renderer and
+# MapItem.update read BlockState.getMapColor). The pin exposes that value to a
+# mod as BlockStatesHost::block_state_map_color, and the state at a position as
+# LevelsHost::level_block_state - both supertraits of ServerHost - so this
+# port's own command can read it back in game. Upstream's expected id comes
+# from the pure runtime table (FINDINGS ofFullCopy sources).
+map_colour_check() {
+    local spot="24 80 4" f id want reply n=0 t ours tv
+    # All six faces of the spot are solid, so face-attached defaults stay placed.
+    end "fill 23 79 3 25 81 5 minecraft:stone" >/dev/null
+    ctl wait 2 >/dev/null
+    if [ "$SELFTEST" = map-colour ]; then
+        # The false claim: metro_casing still reads the iron_block template's
+        # inherited 6, not upstream's 11. It must not hold.
+        end "setblock $spot bellsandwhistles:metro_casing" >/dev/null
+        ctl wait 1 >/dev/null
+        reply=$(ask "BELLS_MAP_COLOUR" "bellsandwhistles map-colour $spot")
+        if [ "$(printf '%s' "$reply" | sed -n 's/.* colour=\([0-9][0-9]*\).*/\1/p')" = 6 ]; then
+            echo "FAIL: SELFTEST map-colour (selftest: must fail): the false claim held ('$reply')" >&2
+        else
+            echo "FAIL: SELFTEST map-colour (selftest: must fail): expected colour=6, got '$reply'" >&2
+        fi
+        exit 1
+    fi
+    for f in "$PORT"/data/bellsandwhistles/horizon/block/*.json; do
+        id=$(basename "$f" .json)
+        want=$(jq -r '.properties.map_color' "$f")
+        end "setblock $spot minecraft:air" >/dev/null
+        end "setblock $spot bellsandwhistles:$id" >/dev/null
+        ctl wait 1 >/dev/null
+        reply=$(ask "BELLS_MAP_COLOUR" "bellsandwhistles map-colour $spot")
+        case "$reply" in
+            *"BELLS_MAP_COLOUR x=24 y=80 z=4 colour=$want expected=$want match=yes"*) ;;
+            *) fail "map colour of bellsandwhistles:$id: expected colour=$want expected=$want match=yes, got '$reply'" ;;
+        esac
+        n=$((n + 1))
+    done
+    [ "$n" -eq 36 ] || fail "read $n block declarations, expected 36"
+    echo "PASS: all $n blocks resolve to their declared upstream map colour in game"
+    # The differential: each vanilla template reads its own colour, so the
+    # declaration is what changed ours (the inherited values the 0.3.11 gate
+    # recorded and corrected: lever 0, end rod 0, pumpkin 15, iron block 6,
+    # iron trapdoor 6).
+    for spec in "minecraft:lever 6" "minecraft:end_rod 11" "minecraft:carved_pumpkin 11" "minecraft:iron_block 11" "minecraft:iron_trapdoor 11"; do
+        t=${spec% *}
+        ours=${spec#* }
+        end "setblock $spot minecraft:air" >/dev/null
+        end "setblock $spot $t" >/dev/null
+        ctl wait 1 >/dev/null
+        reply=$(ask "BELLS_MAP_COLOUR" "bellsandwhistles map-colour $spot")
+        tv=$(printf '%s' "$reply" | sed -n 's/.* colour=\([0-9][0-9]*\).*/\1/p')
+        [ -n "$tv" ] || fail "template $t: no colour in '$reply'"
+        [ "$tv" != "$ours" ] || fail "template $t reads $tv, the same as our block's $ours: the differential proves nothing"
+        echo "differential: template $t reads $tv, our block reads $ours"
+    done
+}
+
+map_colour_leg() {
+    say "map colour: standalone leg"
+    launch BellsMapColour
+    end "forceload add -12 -12 40 12"
+    end "tp @s 0.5 80 2.5"
+    ctl wait 20
+    end "fill -12 79 -12 40 79 12 minecraft:stone"
+    end "fill -12 80 -12 40 96 12 minecraft:air"
+    ctl wait 5
+    map_colour_check
+    echo "PASS: map-colour gate closed"
+    exit 0
+}
+
+if [ "$MAP_COLOUR" = 1 ]; then map_colour_leg; fi
+
+# ------------------------------------------------------- live creative tab (0.3.15)
+# Gap 11: the live creative-tab listing. The pin's `screen` reply carries no
+# slots and no tab widget for the creative screen (`screen_value` attaches
+# `slots` only for `Screen::Inventory`; the creative screen registers no
+# `Kind::Tab` widget), but `ctl ui` lists the open tab's display slots 900-944
+# with their stacks (`ui_control.rs` `ui_nodes` + the `Slot` arm of
+# `node_value`, which resolves a display slot through `creative_screen.shown`).
+# Mod tabs are paged: the first mod tab is page 1, row TOP, column 0
+# (`mod_content.rs` `creative_tabs`: slot i%10, row TOP for slot<5, column
+# slot%5, page 1+i/10), so every tab cell of page 1 is clicked and the tab whose
+# whole page is exactly the declared 36 ids is the Bells & Whistles one.
+creative_tab_check() {
+    local ui ox oy col row x y ids found=0 declared
+    declared=$(python3 - "$PORT/bellsandwhistles.hmod" <<'EOF'
+import json, subprocess, sys
+raw = subprocess.check_output(["unzip", "-p", sys.argv[1],
+                               "data/bellsandwhistles/horizon/creative_tab/bellsandwhistles.json"])
+print("\n".join(sorted(json.loads(raw)["items"])))
+EOF
+)
+    [ "$(printf '%s\n' "$declared" | wc -l)" -eq 36 ] || fail "the declared tab is not 36 ids"
+    ctl command "gamemode creative @s" >/dev/null
+    ctl open-inventory >/dev/null
+    ctl wait 3
+    [ "$(ctl screen | jq -r '.screen')" = creative ] \
+        || fail "open-inventory did not open the creative inventory"
+    ui=$(ctl ui)
+    ox=$(jq -r '[.widgets[] | select(.id == "slot-0")][0].bounds[0] // empty' <<<"$ui")
+    oy=$(jq -r '[.widgets[] | select(.id == "slot-0")][0].bounds[1] // empty' <<<"$ui")
+    [ -n "$ox" ] && [ -n "$oy" ] || fail "no slot-0 in the creative inventory ui"
+    # slot 0 sits at (9,112) in both the inventory and an item tab's layouts.
+    ox=$(awk -v x="$ox" 'BEGIN{print x-9}')
+    oy=$(awk -v y="$oy" 'BEGIN{print y-112}')
+    echo "creative origin: $ox,$oy"
+    tab_ids() {
+        ctl ui | jq -r '[.widgets[] | select(.id|test("^slot-9[0-4][0-9]$")) | .stack.item? // empty] | unique | .[]'
+    }
+    # page 0 (twice; a no-op when already there), then page 1 (the mods' page)
+    for _ in 1 2; do
+        ctl click-at "$(awk -v x="$ox" 'BEGIN{print x+10}')" "$(awk -v y="$oy" 'BEGIN{print y-40}')" >/dev/null
+        ctl wait 2
+    done
+    ctl click-at "$(awk -v x="$ox" 'BEGIN{print x+185}')" "$(awk -v y="$oy" 'BEGIN{print y-40}')" >/dev/null
+    ctl wait 2
+    # The survival inventory tab (bottom row, column 6; on every page) is the
+    # reset between probes: it has no display slots, so a click that misses
+    # cannot leave the previous tab's page behind and be counted twice.
+    reset_x=$(awk -v x="$ox" 'BEGIN{print x+175}')
+    reset_y=$(awk -v y="$oy" 'BEGIN{print y+148}')
+    for col in 0 1 2 3 4; do
+        for row in top bottom; do
+            ctl click-at "$reset_x" "$reset_y" >/dev/null
+            ctl wait 2
+            [ -z "$(tab_ids)" ] || fail "the reset click did not reach the inventory tab"
+            x=$(awk -v o="$ox" -v c="$col" 'BEGIN{print o+c*27+13}')
+            if [ "$row" = top ]; then
+                y=$(awk -v o="$oy" 'BEGIN{print o-12}')
+            else
+                y=$(awk -v o="$oy" 'BEGIN{print o+148}')
+            fi
+            ctl click-at "$x" "$y" >/dev/null
+            ctl wait 2
+            ids=$(tab_ids)
+            if [ "$(printf '%s\n' "$ids" | sed '/^$/d' | sort)" = "$declared" ]; then
+                found=$((found + 1))
+                echo "tab cell $row/$col lists exactly the 36 declared ids"
+            fi
+        done
+    done
+    echo "tabs listing exactly the 36 declared ids: $found"
+    local want=1
+    if [ "$SELFTEST" = creative-tab ]; then
+        # The inverted claim: no tab lists them. It must not hold.
+        want=0
+    fi
+    if [ "$found" -ne "$want" ]; then
+        if [ "$SELFTEST" = creative-tab ]; then
+            echo "FAIL: SELFTEST creative-tab (selftest: must fail): expected $want tab listing the 36 declared ids, got $found"
+            exit 1
+        fi
+        fail "tabs listing exactly the 36 declared ids: got $found, expected 1"
+    fi
+    echo "PASS: the live creative tab lists exactly the 36 declared bellsandwhistles ids"
+    # The frame: the mod tab selected again, so the shot shows the tab's own
+    # title over its 36 items. PNGs travel the e2e-shots artifact and are
+    # read-opened, hashed and deleted by the slice agent; never committed.
+    ctl click-at "$(awk -v x="$ox" 'BEGIN{print x+13}')" "$(awk -v y="$oy" 'BEGIN{print y-12}')" >/dev/null
+    ctl wait 2
+    if [ -n "${SHOT_DIR:-}" ]; then
+        mkdir -p "$SHOT_DIR"
+        ctl screenshot "$SHOT_DIR/creative-tab-0.3.15.png" >/dev/null || say "screenshot failed"
+    fi
+    # Another tab's page names none of them: page 0, top row, column 0 (building blocks).
+    ctl click-at "$(awk -v x="$ox" 'BEGIN{print x+10}')" "$(awk -v y="$oy" 'BEGIN{print y-40}')" >/dev/null
+    ctl wait 2
+    ctl click-at "$(awk -v x="$ox" 'BEGIN{print x+13}')" "$(awk -v y="$oy" 'BEGIN{print y-12}')" >/dev/null
+    ctl wait 2
+    ids=$(tab_ids)
+    local n
+    n=$(printf '%s\n' "$ids" | grep -c '^bellsandwhistles:' || true)
+    echo "another tab (page 0, top row, column 0) names $n bellsandwhistles ids"
+    [ "$n" -eq 0 ] || fail "another tab's page names $n bellsandwhistles ids: $ids"
+    echo "PASS: another tab's page names none of the 36"
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 2
+}
+
+creative_tab_leg() {
+    say "creative tab: standalone leg"
+    launch BellsCreativeTab
+    ctl wait 20
+    creative_tab_check
+    echo "PASS: creative-tab gate closed"
+    exit 0
+}
+
+if [ "$CREATIVE_TAB" = 1 ]; then creative_tab_leg; fi
+
 # The differential leg: a game built WITHOUT this package knows neither the blocks nor their
 # items, so the same `give` the scenario relies on finds nothing. If the id resolved there, the
 # run below would prove nothing about the package.
@@ -948,7 +1689,9 @@ if [ "$COUNTERFACTUAL" = 1 ]; then
                 fail "NEGATIVE run: the false claim held for $block (a mod item dropped)"
             fi
             # The verdict line `check-e2e-logs.py` reads for a fail-capable leg.
-            echo "FAIL: SELFTEST: the false claim failed as required ($block dropped no mod item)"
+            # The `(selftest, must fail)` marker is what the hosted template's
+            # inverted-SELFTEST step greps for (RUN_SELFTEST=true).
+            echo "FAIL: SELFTEST (selftest, must fail): the false claim failed as required ($block dropped no mod item)"
             exit 1
         fi
         [ "$mod" -eq 0 ] || fail "$block dropped a Bells & Whistles item"
@@ -972,6 +1715,10 @@ fi
 # --------------------------------------------------------------- state bind
 say "the 378 declared states are accepted and every block places and reads back"
 python3 "$PORT/tools/state_check.py" "$SOCK" "$CTL" mod || fail "state check failed"
+
+# --------------------------------------------------------------- map colour
+say "map colour: every block resolves to its declared upstream MapColor"
+map_colour_check
 
 # --------------------------------------------------------------- item side
 say "all 36 block items are give-able"
@@ -1000,6 +1747,10 @@ echo "36/36 block items are give-able"
 TAB_COUNT=$(printf '%s\n' $IDS | wc -l)
 [ "$TAB_COUNT" -eq 36 ] || fail "the creative tab lists $TAB_COUNT entries, expected 36"
 echo "the package's creative tab lists all 36 entries"
+
+# The live listing: the open creative inventory's tab pages, read through ctl ui.
+say "creative tab: the live tab lists exactly the 36 declared ids"
+creative_tab_check
 
 # --------------------------------------------------------------- placement
 say "placement reads back the template states"
@@ -1084,14 +1835,154 @@ for tag in TAG_BAD_CLIMB TAG_BAD_PICKAXE; do
 done
 echo "tags: climbable rails and pickaxe casings/panels/trapdoors, cross controls absent"
 
-say "light: the headlight emits 15, a casing emits 0"
-head_light=$(ctl light 23 81 2 23 81 2 | jq -r '.block')
+say "light: metro panels emit 0 (declared), a vanilla end_rod twin emits 14"
+# 0.3.10: panels declare light 0 (upstream copies mossy cobblestone); before
+# this they inherited the end_rod template's 14. Isolated far-apart cells so
+# stored light cannot propagate between panel and twin.
+end "setblock -10 90 -10 bellsandwhistles:metro_panel[facing=up]"
+end "setblock -10 90 -6 bellsandwhistles:corrugated_metro_panel[facing=up]"
+end "setblock 38 90 10 minecraft:end_rod[facing=up]"
+ctl wait 3
+panel_light=$(ctl light -10 90 -10 -10 90 -10 | jq -r '.block')
+echo "metro_panel light: $panel_light"
+[ "$panel_light" = "0" ] || fail "metro_panel light is '$panel_light', expected '0'"
+corr_light=$(ctl light -10 90 -6 -10 90 -6 | jq -r '.block')
+echo "corrugated_metro_panel light: $corr_light"
+[ "$corr_light" = "0" ] || fail "corrugated_metro_panel light is '$corr_light', expected '0'"
+rod_light=$(ctl light 38 90 10 38 90 10 | jq -r '.block')
+echo "end_rod twin light: $rod_light"
+[ "$rod_light" = "e" ] || fail "end_rod twin light is '$rod_light', expected 'e' (14)"
+echo "light: panels 0, end_rod twin e (the differential was not vacuous)"
+
+say "light: the headlight emits 0 while powered=false and 15 once toggled, a casing emits 0"
+# 0.3.8: emission follows the lever template's `powered` state (state_light).
+# Measured at an isolated cell (38 90 10, the arena's far corner): `ctl light`
+# reads STORED light, so at the placed row the end_rod-template panels'
+# inherited emission 14 propagates into the headlight cell and masks its own 0
+# (measured: 'a' at 23 81 2 in run 49665076055). Isolated, powered=false must
+# read exactly 0 and the toggle must read 'f' (15) — the old constant-15
+# package reads 'f' at powered=false and fails here.
+end "setblock 38 90 10 bellsandwhistles:headlight[face=wall,facing=north,powered=false]"
+ctl wait 3
+hl_state=$(full_state 38 90 10)
+echo "headlight isolated state: $hl_state"
+assert_prop "$hl_state" powered false
+head_light=$(ctl light 38 90 10 38 90 10 | jq -r '.block')
+echo "headlight light at powered=false: $head_light"
+[ "$head_light" = "0" ] || fail "headlight light at powered=false is '$head_light', expected '0'"
+# Right-click toggle (interact beside it, looking at it) flips the lever.
+end "tp @s 37.5 90 9.5"
+ctl wait 3
+ctl look-at-block 38 90 10 >/dev/null || true
+ctl interact 38 90 10 >/dev/null || true
+ctl wait 3
+hl_state=$(full_state 38 90 10)
+echo "headlight toggled state: $hl_state"
+assert_prop "$hl_state" powered true
+head_light=$(ctl light 38 90 10 38 90 10 | jq -r '.block')
+echo "headlight light at powered=true: $head_light"
 [ "$head_light" = "f" ] || fail "headlight light is '$head_light', expected 'f'"
 ctl setblock 28 81 0 bellsandwhistles:metro_casing >/dev/null
 ctl wait 2
 casing_light=$(ctl light 28 81 0 28 81 0 | jq -r '.block')
 [ "$casing_light" = "0" ] || fail "casing light is '$casing_light', expected '0'"
-echo "light: headlight 15, casing 0"
+echo "light: headlight 0 at powered=false, 15 at powered=true, casing 0"
+# Return to the arena: the drops phase breaks blocks in the row at y=81.
+end "tp @s 0.5 80 2.5"
+ctl wait 3
+
+# ------------------------------------------------------------------- shapes
+# 0.3.9 (gap 3): declared shapes drive collision. Drop the (survival) player
+# over each shape's footprint and assert the exact resting y from `ctl state`;
+# the vanilla-template twin at the neighbouring column must rest ELSEWHERE
+# (floor at y=88 or full-cube top), so the assertion cannot pass on template
+# collision. Rig: test block at y=90, stone floor top at y=88 (stone at 87).
+say "shapes: resting y follows the declared boxes, not the templates"
+ctl command "gamemode survival @s" >/dev/null || fail "gamemode survival failed"
+for _ in $(seq 1 40); do
+    [ "$(ctl state | jq -r '.gamemode')" = "survival" ] && break
+    ctl wait 1
+done
+rest_y() { # rest_y X Y Z -> player y after falling at (X,Y,Z)
+    end "tp @s $1 $2 $3" >/dev/null
+    ctl wait 60 >/dev/null
+    ctl state | jq -r '.player.position[1]'
+}
+near() { # near GOT WANT TOL LABEL
+    awk -v g="$1" -v w="$2" -v t="$3" 'BEGIN{d=g-w; if(d<0)d=-d; exit !(d<=t)}' \
+        || fail "$4: resting y is '$1', expected '$2' (±$3)"
+}
+shape_rig() { # shape_rig X Z BLOCKSTATE — floor stone + block at (X,90,Z)
+    end "setblock $1 87 $2 minecraft:stone"
+    end "setblock $1 90 $2 $3"
+    ctl wait 3 >/dev/null
+}
+shape_rig 34 8 "bellsandwhistles:andesite_door_step[facing=north]"
+shape_rig 36 8 "minecraft:ladder[facing=north]"
+shape_rig 34 10 "bellsandwhistles:polished_andesite_pilot[facing=north]"
+shape_rig 36 10 "minecraft:carved_pumpkin"
+shape_rig 34 12 "bellsandwhistles:headlight[face=floor,facing=north,powered=false]"
+shape_rig 36 12 "minecraft:lever[face=floor,facing=north,powered=false]"
+shape_rig 34 6 "bellsandwhistles:andesite_bogie_steps[facing=north]"
+shape_rig 36 6 "bellsandwhistles:andesite_grab_rails[facing=north]"
+
+y=$(rest_y 34.5 94 8.875); echo "door-step resting y: $y (declared top 90.03125)"
+near "$y" 90.03125 0.05 "door-step shape"
+y=$(rest_y 36.5 94 8.875); echo "ladder control resting y: $y (template plate top 91)"
+near "$y" 91 0.04 "ladder control"
+
+y=$(rest_y 34.5 94 10.75); echo "pilot resting y: $y (declared top 90.875)"
+near "$y" 90.875 0.04 "pilot shape"
+y=$(rest_y 36.5 94 10.5); echo "pumpkin control resting y: $y (full-cube top 91)"
+near "$y" 91 0.04 "pumpkin control"
+
+y=$(rest_y 34.5 94 12.5); echo "headlight-floor resting y: $y (declared top 90.1875)"
+near "$y" 90.1875 0.05 "headlight-floor shape"
+y=$(rest_y 36.5 94 12.5); echo "lever control resting y: $y (template stick, must differ from 90.1875)"
+awk -v g="$y" 'BEGIN{d=g-90.1875; if(d<0)d=-d; exit !(d>0.2)}' || fail "lever control resting y is '$y', expected to differ from headlight-floor 90.1875 by >0.2"
+
+y=$(rest_y 34.5 94 6.9375); echo "bogie-steps resting y: $y (declared top 91)"
+near "$y" 91 0.04 "bogie-steps shape"
+y=$(rest_y 36.5 94 6.9375); echo "grab-rails resting y: $y (ladder template plate top 91, as vanilla)"
+near "$y" 91 0.04 "grab-rails ladder-template"
+echo "shapes: door-step 90.03125, pilot 90.875, headlight-floor 90.1875, bogie 91; template controls differ"
+
+# 0.3.11 (evidence-only): rotated facings of the same declared boxes.
+# Columns reused (34=test, 36=twin); each case re-setblocks the facing and
+# drops over the rotated top box's centre. Tops: door slab 90.03125 (any
+# facing), pilot cowcatcher 90.875, bogie box1 91.0, headlight wall plate
+# 90.75. Twins: ladder plate top 91 / pumpkin 91 / lever-wall differs.
+say "shapes-rotated: east/south/west resting y from the rotated boxes"
+rot_case() { # rot_case LABEL TESTBLOCK TWINBLOCK DX DZ WANT TOL TWANT ROW
+    local label=$1 test=$2 twin=$3 dx=$4 dz=$5 want=$6 tol=$7 twant=$8 row=${9:-8}
+    shape_rig 34 "$row" "$test"
+    shape_rig 36 "$row" "$twin"
+    y=$(rest_y "34$dx" 94 "$row$dz"); echo "$label resting y: $y (declared top $want)"
+    near "$y" "$want" "$tol" "$label"
+    y=$(rest_y "36$dx" 94 "$row$dz"); echo "$label twin resting y: $y (expect $twant)"
+    if [ "$twant" = differ ]; then
+        awk -v g="$y" -v w="$want" 'BEGIN{d=g-w; if(d<0)d=-d; exit !(d>0.1)}' \
+            || fail "$label twin resting y is '$y', expected to differ from $want by >0.1"
+    else
+        near "$y" "$twant" 0.04 "$label twin"
+    fi
+}
+# door step: rotated slab footprints (z=8 row, dx/dz are metre offsets via 34$dx trick below)
+rot_case door-east "bellsandwhistles:andesite_door_step[facing=east]" "minecraft:ladder[facing=east]" ".125" ".5" 90.03125 0.05 91 8
+rot_case door-south "bellsandwhistles:andesite_door_step[facing=south]" "minecraft:ladder[facing=south]" ".53" ".125" 90.03125 0.05 91 8
+rot_case door-west "bellsandwhistles:andesite_door_step[facing=west]" "minecraft:ladder[facing=west]" ".875" ".5" 90.03125 0.05 91 8
+rot_case pilot-east "bellsandwhistles:polished_andesite_pilot[facing=east]" "minecraft:carved_pumpkin" ".1875" ".515625" 90.875 0.04 91 10
+rot_case pilot-south "bellsandwhistles:polished_andesite_pilot[facing=south]" "minecraft:carved_pumpkin" ".484" ".1875" 90.875 0.04 91 10
+rot_case pilot-west "bellsandwhistles:polished_andesite_pilot[facing=west]" "minecraft:carved_pumpkin" ".8125" ".484" 90.875 0.04 91 10
+rot_case bogie-east "bellsandwhistles:andesite_bogie_steps[facing=east]" "minecraft:ladder[facing=east]" ".0625" ".5" 91 0.04 91 6
+rot_case bogie-south "bellsandwhistles:andesite_bogie_steps[facing=south]" "minecraft:ladder[facing=south]" ".5" ".0625" 91 0.04 91 6
+rot_case bogie-west "bellsandwhistles:andesite_bogie_steps[facing=west]" "minecraft:ladder[facing=west]" ".9375" ".5625" 91 0.04 91 6
+rot_case headlight-wall-east "bellsandwhistles:headlight[face=wall,facing=east,powered=false]" "minecraft:lever[face=wall,facing=east,powered=false]" ".0625" ".5" 90.75 0.05 differ 12
+rot_case headlight-wall-south "bellsandwhistles:headlight[face=wall,facing=south,powered=false]" "minecraft:lever[face=wall,facing=south,powered=false]" ".625" ".0625" 90.75 0.05 differ 12
+rot_case headlight-wall-west "bellsandwhistles:headlight[face=wall,facing=west,powered=false]" "minecraft:lever[face=wall,facing=west,powered=false]" ".9375" ".625" 90.75 0.05 differ 12
+echo "shapes-rotated: all east/south/west tops exact, template twins differ (bogie top coincides with ladder plate top 91)"
+end "tp @s 0.5 80 2.5"
+ctl wait 3
 
 # ------------------------------------------------------------------- drops
 say "drops: eight blocks drop themselves with the right tool"

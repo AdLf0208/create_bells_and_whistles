@@ -6,7 +6,7 @@
 # of them" — this script stages the two port trees into one scratch folder,
 # builds them in a dedicated instance and exports the result (executable,
 # libraries, horizon-native-mods/ and native-mods.json) the way
-# `ports/tools/launcher-game.sh build` exports a single mod. Only the ports'
+# `ports/tools/gh-slice.sh prepare (hosted)` exports a single mod. Only the ports'
 # sources go over; their .horizon SDK copies and target/ are excluded.
 #
 #   tools/build-game.sh build           # stage, native-build, export
@@ -113,8 +113,8 @@ cmd_build() {
     [ -x "$LAUNCHER" ] || die "no launcher at $LAUNCHER_DIR (run ports/tools/launcher-game.sh ensure)" 2
     local tag built
     tag=$(nightly_tag)
-    [ -n "$tag" ] || die "the Nightly at $PIN is not installed (run ports/tools/launcher-game.sh build $MOD once)" 5
-    prepared "$tag" || die "$tag is not prepared (run ports/tools/launcher-game.sh build $MOD once)" 7
+    [ -n "$tag" ] || die "the Nightly at $PIN is not installed (run ports/tools/gh-slice.sh prepare (hosted) $MOD once)" 5
+    prepared "$tag" || die "$tag is not prepared (run ports/tools/gh-slice.sh prepare (hosted) $MOD once)" 7
     launcher instance list --json 2>/dev/null | grep -q "\"$INSTANCE\"" \
         || launcher instance create "$INSTANCE" --json >&2 || die "instance create $INSTANCE failed" 8
     stage_mods

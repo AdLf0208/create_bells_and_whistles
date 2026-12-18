@@ -125,6 +125,72 @@ pub(crate) fn headlight_reading_at(
     }
 }
 
+/// Upstream's `MapColor` id for a block, from the `ofFullCopy` source each
+/// block copies (FINDINGS.md): the rails copy `minecraft:ladder` (0), the
+/// headlight `minecraft:lantern` (6), the ornate iron trapdoor stone (11), the
+/// metro set mossy cobblestone (11), the station platform smooth stone (11)
+/// and every pilot iron block (6). This is the value a filled map paints the
+/// block's column with (`MapItem.update` reads `BlockState.getMapColor`); the
+/// 0.3.14 command reads the game's own resolution of it back in game. Accepts
+/// the catalogue's bare id and the game's namespaced one (`bellsandwhistles:`).
+pub(crate) fn upstream_map_colour(block_id: &str) -> Option<u8> {
+    let id = block_id
+        .strip_prefix("bellsandwhistles:")
+        .unwrap_or(block_id);
+
+    UPSTREAM_MAP_COLOURS
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, colour)| *colour)
+}
+
+/// The oracle table [`upstream_map_colour`] reads, one row per carried block.
+const UPSTREAM_MAP_COLOURS: [(&str, u8); 36] = [
+    ("andesite_bogie_steps", 0),
+    ("brass_bogie_steps", 0),
+    ("copper_bogie_steps", 0),
+    ("andesite_grab_rails", 0),
+    ("brass_grab_rails", 0),
+    ("copper_grab_rails", 0),
+    ("andesite_door_step", 0),
+    ("brass_door_step", 0),
+    ("copper_door_step", 0),
+    ("headlight", 6),
+    ("ornate_iron_trapdoor", 11),
+    ("metro_casing", 11),
+    ("corrugated_metro_casing", 11),
+    ("metro_panel", 11),
+    ("corrugated_metro_panel", 11),
+    ("metro_trapdoor", 11),
+    ("metro_window", 11),
+    ("station_platform", 11),
+    ("andesite_pilot", 6),
+    ("brass_pilot", 6),
+    ("copper_pilot", 6),
+    ("metal_pilot", 6),
+    ("polished_andesite_pilot", 6),
+    ("polished_granite_pilot", 6),
+    ("polished_diorite_pilot", 6),
+    ("polished_deepslate_pilot", 6),
+    ("polished_dripstone_pilot", 6),
+    ("polished_tuff_pilot", 6),
+    ("polished_calcite_pilot", 6),
+    ("polished_limestone_pilot", 6),
+    ("polished_scoria_pilot", 6),
+    ("polished_scorchia_pilot", 6),
+    ("polished_crimsite_pilot", 6),
+    ("polished_ochrum_pilot", 6),
+    ("polished_veridium_pilot", 6),
+    ("polished_asurine_pilot", 6),
+];
+
+/// Whether the game's resolved map colour for a block equals upstream's. The
+/// in-game command prints both values and this verdict; a `false` is what the
+/// inherited template colour (the 0.3.11 defect class) would produce.
+pub(crate) fn map_colour_matches(block_id: &str, observed: Option<u8>) -> bool {
+    matches!((upstream_map_colour(block_id), observed), (Some(want), Some(got)) if want == got)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -567,6 +633,62 @@ mod tests {
         assert_eq!(ids().len(), 36, "ids must be unique");
     }
 
+    /// The creative tab's list against the catalogue: the tab must carry every
+    /// block's item exactly once, in the catalogue's order (upstream's
+    /// `ModCreativeModeTabs` order is `BLOCKS`'). Returns the first mismatch,
+    /// or `None` when they agree.
+    fn tab_order_error(tab: &[String], blocks: &[&str]) -> Option<String> {
+        if tab.len() != blocks.len() {
+            return Some(format!(
+                "the tab lists {} entries, the catalogue has {}",
+                tab.len(),
+                blocks.len()
+            ));
+        }
+        tab.iter()
+            .zip(blocks)
+            .enumerate()
+            .find(|(_, (listed, expected))| listed != expected)
+            .map(|(index, (listed, expected))| {
+                format!("tab entry {index} is {listed}, expected {expected}")
+            })
+    }
+
+    #[test]
+    fn the_creative_tab_lists_the_catalogue_in_order() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("data/bellsandwhistles/horizon/creative_tab/bellsandwhistles.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let Json::Object(fields) = parse_json(&text) else {
+            panic!("the creative tab is a JSON object: {text}");
+        };
+        let Some(Json::Array(items)) = fields
+            .iter()
+            .find(|(key, _)| key == "items")
+            .map(|(_, value)| value)
+        else {
+            panic!("the creative tab has an items array: {text}");
+        };
+        let listed: Vec<String> = items
+            .iter()
+            .map(|item| match item {
+                Json::Word(id) => id.clone(),
+                other => panic!("a tab entry is a string, got {other:?}"),
+            })
+            .collect();
+        let catalogue: Vec<String> = BLOCKS
+            .iter()
+            .map(|block| format!("bellsandwhistles:{}", block.id))
+            .collect();
+        let blocks: Vec<&str> = catalogue.iter().map(String::as_str).collect();
+        assert_eq!(
+            tab_order_error(&listed, &blocks),
+            None,
+            "the shipped tab and the catalogue drifted: listed {listed:?}"
+        );
+    }
+
     #[test]
     fn ids_are_lower_case_resource_paths() {
         for block in BLOCKS {
@@ -605,6 +727,156 @@ mod tests {
                 .map(|block| block.light),
             Some(15),
             "the headlight copies lantern's light level"
+        );
+    }
+
+    #[test]
+    fn the_headlight_light_follows_its_powered_state() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("data/bellsandwhistles/horizon/block/headlight.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(
+                r#""state_light":{"properties":["powered"],"values":{"true":15},"default":0}"#
+            ),
+            "headlight.json must emit 15 only when powered=true, got: {text}"
+        );
+    }
+
+    fn compact_block(id: &str) -> String {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("data/bellsandwhistles/horizon/block/{id}.json"));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        text.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    #[test]
+    fn bogie_steps_declare_the_upstream_shape() {
+        let text = compact_block("andesite_bogie_steps");
+        for needle in [
+            r#""north":[[0.125,-0.5625,0.875,0.875,1.0,1.0]"#,
+            r#""east":[[0.0,-0.5625,0.125,0.125,1.0,0.875]"#,
+        ] {
+            assert!(
+                text.contains(needle),
+                "bogie_steps shapes missing {needle}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn door_steps_declare_the_thin_slab_shape() {
+        let text = compact_block("andesite_door_step");
+        for needle in [
+            r#""north":[[0.0625,-0.03125,0.75,0.9375,0.03125,1.0]]"#,
+            r#""east":[[0.0,-0.03125,0.0625,0.25,0.03125,0.9375]]"#,
+        ] {
+            assert!(
+                text.contains(needle),
+                "door_step shapes missing {needle}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn headlight_declares_face_and_facing_shapes() {
+        let text = compact_block("headlight");
+        for needle in [
+            r#""floor,north":[[0.28125,0.0,0.3125,0.71875,0.1875,0.75]"#,
+            r#""wall,north":[[0.28125,0.28125,0.8125,0.71875,0.71875,1.0]"#,
+            r#""ceiling,north":[[0.28125,0.8125,0.3125,0.71875,1.0,0.75]"#,
+        ] {
+            assert!(
+                text.contains(needle),
+                "headlight shapes missing {needle}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn pilots_declare_the_cowcatcher_shape() {
+        let text = compact_block("polished_andesite_pilot");
+        for needle in [
+            "[0.015625,0.3125,0.4375,1.015625,0.875,1.1875]",
+            "[-0.421875,-0.75,0.6875,1.453125,-0.6875,1.25]",
+        ] {
+            assert!(
+                text.contains(needle),
+                "pilot shapes missing {needle}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn metro_panels_declare_zero_light() {
+        // Upstream PanelBlock copies mossy cobblestone (no emission); our
+        // end_rod template would otherwise inherit vanilla emission 14.
+        for id in ["metro_panel", "corrugated_metro_panel"] {
+            let text = compact_block(id);
+            assert!(
+                text.contains(r#""light":0"#),
+                "{id}.json must declare properties.light 0: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_block_declares_its_upstream_map_colour() {
+        // The upstream map colour is one table in `super::upstream_map_colour`
+        // (rails LADDER=0, headlight LANTERN=6, ornate trapdoor STONE=11, metro
+        // set MOSSY_COBBLESTONE=11, platform SMOOTH_STONE=11, pilots IRON_BLOCK=6).
+        for block in BLOCKS {
+            let want = super::upstream_map_colour(block.id)
+                .unwrap_or_else(|| panic!("{} has no upstream map colour", block.id));
+            let text = compact_block(block.id);
+            let needle = format!(r#""map_color":{want}"#);
+            assert!(
+                text.contains(&needle),
+                "{} must declare {needle}: {text}",
+                block.id
+            );
+        }
+    }
+
+    /// The 0.3.14 in-game readout compares the game's resolved MapColor with
+    /// upstream's. The 0.3.11 gate recorded the inherited template colours it
+    /// corrected: headlight 0 (lever), panels 0 (end rod), platform and pilots
+    /// 15 (carved pumpkin), casings and trapdoors 6 (iron block / iron
+    /// trapdoor). A regression would read one of those back, so the rule must
+    /// reject them. Written before the mapping exists: this run must fail.
+    #[test]
+    fn map_colour_matches_rejects_the_inherited_template_colour() {
+        assert_eq!(super::upstream_map_colour("metro_casing"), Some(11));
+        // The game names blocks namespaced; the catalogue names them bare.
+        assert_eq!(
+            super::upstream_map_colour("bellsandwhistles:metro_casing"),
+            Some(11)
+        );
+        assert!(super::map_colour_matches("metro_casing", Some(11)));
+        assert!(super::map_colour_matches(
+            "bellsandwhistles:metro_casing",
+            Some(11)
+        ));
+        assert!(!super::map_colour_matches("metro_casing", Some(6)));
+        assert!(!super::map_colour_matches("metro_panel", Some(0)));
+        assert!(!super::map_colour_matches("headlight", Some(0)));
+        assert!(!super::map_colour_matches("station_platform", Some(15)));
+        assert!(!super::map_colour_matches("station_platform", None));
+        assert_eq!(super::upstream_map_colour("minecraft:end_rod"), None);
+    }
+
+    #[test]
+    fn grab_rails_keep_the_ladder_template_shape() {
+        // Upstream MetalGrabRailsBlock has no getShape override (Create's
+        // MetalLadderBlock likewise), so the vanilla ladder template shape
+        // IS the upstream shape: no declaration.
+        let text = compact_block("andesite_grab_rails");
+        assert!(
+            !text.contains("\"shapes\""),
+            "grab rails must not declare shapes: {text}"
         );
     }
 
@@ -1520,6 +1792,82 @@ mod tests {
                 super::headlight_reading_at([301, 102, 0], &neighbours),
                 want,
                 "the east face neighbour wins over the north one in either input order"
+            );
+        }
+    }
+
+    /// The last unproven pair of the face chain (0.3.12): with north and south
+    /// both publishing at the headlight's own y and nothing else, NORTH wins.
+    /// This is a characterization test, not a red one: the pure rule already
+    /// ranks north (face index 3) before south (4), so it passes on the
+    /// existing rule. The fail-capable proof for this pair is the in-game leg
+    /// with only the south shaft publishing, where the north-source assertion
+    /// fails, plus its `SELFTEST=headlight-face-order-s` inversion. Kept now
+    /// (reverted in 2026-12-09) because that in-game leg exists.
+    #[test]
+    fn headlight_prefers_north_over_south_when_both_publish() {
+        let north = super::NeighbourPublication {
+            pos: [301, 102, -1],
+            status: Some("Running".to_owned()),
+            stress_bits: None,
+        };
+        let south = super::NeighbourPublication {
+            pos: [301, 102, 1],
+            status: Some("Running".to_owned()),
+            stress_bits: None,
+        };
+        let want = super::HeadlightReading {
+            source: Some([301, 102, -1]),
+            status: "Running",
+            stress: 0,
+        };
+        // Both input orders: a first-in-input rule would report south in one.
+        for neighbours in [
+            vec![south.clone(), north.clone()],
+            vec![north.clone(), south.clone()],
+        ] {
+            assert_eq!(
+                super::headlight_reading_at([301, 102, 0], &neighbours),
+                want,
+                "the north face neighbour wins over the south one in either input order"
+            );
+        }
+    }
+
+    /// The last adjacent pair of the face chain (0.3.13): with south and up
+    /// both publishing around a placed headlight and nothing else, SOUTH wins
+    /// because up is the last face (index 5) - the one never exercised as a
+    /// competing publisher. This is a characterization test, not a red one:
+    /// the pure rule already ranks south (4) before up (5), so it passes on
+    /// the existing rule. The fail-capable proof for this pair is the in-game
+    /// leg with only the up shaft publishing, where the south-source assertion
+    /// fails, plus its `SELFTEST=headlight-face-order-up` inversion.
+    #[test]
+    fn headlight_prefers_south_over_up_when_both_publish() {
+        let south = super::NeighbourPublication {
+            pos: [301, 102, 1],
+            status: Some("Running".to_owned()),
+            stress_bits: None,
+        };
+        let up = super::NeighbourPublication {
+            pos: [301, 103, 0],
+            status: Some("Running".to_owned()),
+            stress_bits: None,
+        };
+        let want = super::HeadlightReading {
+            source: Some([301, 102, 1]),
+            status: "Running",
+            stress: 0,
+        };
+        // Both input orders: a first-in-input rule would report up in one.
+        for neighbours in [
+            vec![up.clone(), south.clone()],
+            vec![south.clone(), up.clone()],
+        ] {
+            assert_eq!(
+                super::headlight_reading_at([301, 102, 0], &neighbours),
+                want,
+                "the south face neighbour wins over the up one in either input order"
             );
         }
     }

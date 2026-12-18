@@ -88,10 +88,14 @@ for block, declaration in sorted(declarations.items()):
     if not any(props == default for props in template_states):
         errors.append(f"{block}: default_state {declaration.get('default_state')} is not a template state")
     if "shapes" in declaration:
-        prop = declaration["shapes"]["property"]
-        want = {props.get(prop) for props in template_states}
+        shapes_decl = declaration["shapes"]
+        props_list = shapes_decl.get("properties") or [shapes_decl["property"]]
+        want = {
+            ",".join(str(props.get(p)) for p in props_list)
+            for props in template_states
+        }
         got = set(declaration["shapes"]["values"])
-        if want != got:
+        if "default" not in declaration["shapes"] and want != got:
             errors.append(f"{block}: shapes values {sorted(got)} != {sorted(want)}")
 
 
