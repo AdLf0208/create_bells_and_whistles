@@ -4,26 +4,30 @@ A Horizon port of **Create: Bells & Whistles 0.4.7-1.21.1** (`bellsandwhistles`,
 carrying the mod's **36 decorative blocks** and their items, loot, recipes, tags and creative tab.
 
 - **Class / tier:** content / deep (`ports/ledger.csv`). The carried decorative set is the whole
-  mod at 0.4.7; versions 0.3.1–0.3.6 add three player commands that read a neighbour's published
-  kinetics data, the last one from one of this port's own placed headlights. 0.3.4 proves that this
+  mod at 0.4.7; versions 0.3.1–0.3.14 add four player readouts: three that read a neighbour's
+  published kinetics data (the last from one of this port's own placed headlights), and one that
+  reads a placed block's resolved map colour; 0.3.15 proves the live creative tab in game. 0.3.4 proves that this
   headlight reports the **down** face neighbour when two of its faces publish; 0.3.5 proves **west**
-  beats east at the headlight's own y, and 0.3.6 proves **east** beats north off the x axis. It still
-  ships no block entity of its own, entity, menu, renderer, config or network code.
+  beats east at the headlight's own y, 0.3.6 proves **east** beats north off the x axis, 0.3.12
+  proves **north** beats south, and 0.3.13 closes the adjacent pairs with **south** beating up. It
+  still ships no block entity of its own, entity,
+  menu, renderer, config or network code.
 - **Licence:** GPL-3.0 — not "or later": the pinned jar's own `META-INF/neoforge.mods.toml`
   declares `license="GPL-3.0"`, its `LICENSE` is the GPL version 3 text, and the "or any later
   version" wording appears only in that text's generic application example, not in a
   project-specific grant. Rank 1 — publishable under the same licence with the complete
   corresponding source. `LICENSE` + `LICENSE-NOTICE.md` travel inside this package.
 - **Format:** one flat SDK package (mod API `0.2`) built against the SDK for Horizon
-  `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` and horizon-mixins
+  `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` and horizon-mixins
   `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, for Minecraft 26.3.
 
 ## The package
 
 One file, `bellsandwhistles.hmod`: `horizon-mod.toml`, `Cargo.toml`, `src/lib.rs` (the one
 `impl mod_api::Hooks`), `src/runtime.rs` (the pure catalogue plus the `published_speed`,
-`published_status`, `published_measure` and `headlight_reading_at` mappings, 23 tests), `src/support.rs` (the command
-glue), the carried `assets/` + `data/` (204 asset files and 119 data files) and the licence.
+`published_status`, `published_measure`, `headlight_reading_at`, `upstream_map_colour` and
+`tab_order_error` rules, 35 tests), `src/support.rs` (the command glue), the carried `assets/` +
+`data/` (204 asset files and 119 data files) and the licence.
 
 ## What it does in game
 
@@ -76,8 +80,25 @@ at the headlight's own y and plain stone below, the readout names the west neigh
 driven shafts **east (302 102 0) and north (301 102 -1)** and nothing west or below, the readout
 names the east neighbour `BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=302,102,0 status=Running
 stress=8` (0.3.6); a run with only the north publisher reports `source=301,102,-1`, so the assertion
-can fail. No Create Rust symbol is linked and no block entity is added. `tools/build-game.sh` builds
-a game carrying both ports for the in-game proof.
+can fail. The last pair (0.3.12) drives shafts **north (301 102 -1) and south (301 102 1)** with
+nothing west, east or below: the readout names the north neighbour
+`BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,102,-1 status=Running`, and a run with only the
+south publisher flips it to `source=301,102,1` and fails. 0.3.13 pairs **south (301 102 1) and up
+(301 103 0)** with nothing west, east, north or below: the readout names the south neighbour
+`BELLS_HEADLIGHT_STATUS x=301 y=102 z=0 source=301,102,1 status=Running`, and a run with only the
+up publisher flips it to `source=301,103,0` and fails. No Create Rust symbol is linked and no
+block entity is added. `tools/build-game.sh` builds a game carrying both ports for the in-game
+proof.
+
+### The map-colour readout (0.3.14)
+
+`/bellsandwhistles map-colour <x> <y> <z>` answers the game's own resolved `MapColor` for the
+block at a position, the value `MapItem.update` paints a filled map's column with, and compares
+it with upstream's table (`upstream_map_colour`): the reply is
+`BELLS_MAP_COLOUR x=24 y=80 z=4 colour=11 expected=11 match=yes`. Every one of the 36 blocks is
+placed and read in game against its declaration, the five vanilla templates are read as the
+differential (each reads a different colour, so the declaration is what changed ours), and
+`SELFTEST=map-colour` inverts one expected colour and must fail.
 
 ## Working on it
 
